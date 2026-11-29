@@ -31,8 +31,10 @@ class ConnectionDiagnosticsScreenshotTest {
         val file = File(directory, "connection-diagnostics-$theme-360.png")
         captureRoboImage(file = file) {
             MonitorTheme(dark) {
-                val sampleLog = "$time elapsed_ms=3000 event=LISTENER_CONNECTED\n"
-                ConnectionDiagnosticsScreen(true, true, !dark, DiagnosticSnapshot(12, time, sampleLog),
+                val sampleLog = "$time elapsed_ms=3000 uptime_ms=3000 event=LISTENER_CONNECTED\n"
+                val health = if (dark) HeartbeatHealth.EXPIRED else HeartbeatHealth.CONFIRMED
+                val connection = MonitorConnection(true, true, health, HeartbeatConfirmation(3_000, time.toEpochMilli()))
+                ConnectionDiagnosticsScreen(true, connection, DiagnosticSnapshot(12, time, sampleLog),
                     loading = false, busy = false, message = null, back = {}, export = {}, share = {}, clear = {})
             }
         }

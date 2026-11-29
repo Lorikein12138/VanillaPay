@@ -35,6 +35,8 @@ class MonitorScreenshotTest {
         val directory = File(requireNotNull(output)).apply { mkdirs() }
         val time = Instant.parse("2026-11-09T14:32:05Z").toEpochMilli()
         val session = Credential("https://pay.example.test/", "dev_8f3K2mQx9Lw", "", "Redmi Note 12", time - 1_800_000, 30, 0, true)
+        val confirmation = HeartbeatConfirmation(30_000, time - 12_000)
+        val connection = MonitorConnection(true, true, HeartbeatHealth.CONFIRMED, confirmation)
         val receipts = listOf(
             Receipt("1", session.deviceId, "alipay", 1201, time, "", status = MATCHED, detail = "VP2026110914320011"),
             Receipt("2", session.deviceId, "wxpay", 3800, time - 1_584_000, "", status = QUEUED),
@@ -59,8 +61,8 @@ class MonitorScreenshotTest {
                             SetupScreen(SetupChecks(true, false, false, false, false), {}, {}, {}, {}, {}, {})
                             StartupGuideDialog(startupGuide(if (width == 360) "vivo" else "generic"), {}, {}, {}, {})
                         }
-                        "main" -> HomeScreen(MonitorState(true, session, true, true, time - 12_000), true,
-                            Channel.entries.toSet(), receipts, 18, 1, time, {}, {}, {})
+                        "main" -> HomeScreen(MonitorState(true, session, banned = true), connection,
+                            Channel.entries.toSet(), receipts, 18, 1, {}, {}, {})
                         "settings" -> {
                             SettingsScreen(session, {}, {}, {}, {}, {})
                             if (width == 411) UnbindDialog(local = dark, busy = dark, {}, {})
@@ -77,10 +79,11 @@ class MonitorScreenshotTest {
                             back = {}, toggleTorch = {}, choosePhoto = {}, openSettings = {},
                             preview = {},
                         )
-                        "receipt-error" -> HomeScreen(MonitorState(true, session, true, false, time - 12_000), true,
+                        "receipt-error" -> HomeScreen(MonitorState(true, session),
+                            connection.copy(heartbeat = HeartbeatHealth.EXPIRED),
                             setOf(Channel.Alipay, Channel.WeChat), listOf(receipts.last(),
                                 receipts.last().copy(eventId = "5", cents = 1_000_000_000, detail = "VALIDATION_ERROR")),
-                            18, 0, time, {}, {}, {})
+                            18, 0, {}, {}, {})
                     }
                 }
             }

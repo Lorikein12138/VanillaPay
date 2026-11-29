@@ -19,10 +19,10 @@ class MonitorDiagnosticsTest {
 
     private val now = AtomicLong(Instant.parse("2026-11-18T03:00:00.001Z").toEpochMilli())
     private val elapsed = AtomicLong(0)
-    private val heartbeat = Heartbeat(0, 30, online = true, banned = false)
+    private val heartbeat = Heartbeat(null, 30, online = true, banned = false)
 
     private fun log(scope: CoroutineScope, directory: File) =
-        MonitorDiagnostics(scope, { directory }, now::get, elapsed::get)
+        MonitorDiagnostics(scope, { directory }, now::get, elapsed::get, { 17L })
 
     private fun testLog(block: suspend (MonitorDiagnostics, File) -> Unit) = runBlocking {
         val directory = temp.newFolder()
@@ -85,7 +85,7 @@ class MonitorDiagnosticsTest {
             now.incrementAndGet()
             val snapshot = reopened.snapshot()!!
             assertEquals(1, snapshot.count)
-            assertTrue(snapshot.text.contains("elapsed_ms=2000 event=LISTENER_CONNECTED"))
+            assertTrue(snapshot.text.contains("elapsed_ms=2000 uptime_ms=17 event=LISTENER_CONNECTED"))
             assertEquals(snapshot.text, File(directory, "monitor-connection.log").readText())
         } finally {
             restart.cancelAndJoin()
@@ -167,12 +167,42 @@ class MonitorDiagnosticsTest {
 
     @Test fun heartbeatRecordsElapsedRequestTimeAndSchedulingDelaySeparately() = testLog { log, _ ->
         elapsed.set(91_001)
-        log.observeHeartbeat(91_000, elapsed::get) {
-            elapsed.addAndGet(432)
+        val timing = HeartbeatTiming(log.nextSequence(), elapsed::get)
+        log.observeHeartbeat(91_000, elapsed::get, timing, HeartbeatTrigger.SCREEN_ON) {
+            elapsed.addAndGet(2)
+            timing.enqueuing()
+            elapsed.addAndGet(428)
+            timing.callback()
+            elapsed.addAndGet(2)
             heartbeat
         }
         val snapshot = log.snapshot()!!
-        assertTrue(snapshot.text.contains("elapsed_ms=91001 event=HEARTBEAT_STARTED schedule_delay_ms=91000"))
-        assertTrue(snapshot.text.contains("elapsed_ms=91433 event=HEARTBEAT_SUCCESS request_ms=432 online=true banned=false"))
+        assertTrue(snapshot.text.contains("elapsed_ms=91001 uptime_ms=17 event=HEARTBEAT_STARTED schedule_delay_ms=91000 attempt=1 trigger=SCREEN_ON"))
+        assertTrue(snapshot.text.contains("elapsed_ms=91433 uptime_ms=17 event=HEARTBEAT_SUCCESS request_ms=432 online=true banned=false " +
+            "attempt=1 enqueue_elapsed_ms=91003 callback_elapsed_ms=91431"))
+    }
+
+    @Test fun readsLegacyAndNewRecordsTogetherOnRestart() = runBlocking {
+        val directory = temp.newFolder()
+        val utc = Instant.ofEpochMilli(now.get())
+        val old = "$utc elapsed_ms=500 event=HEARTBEAT_HTTP request_ms=30 http_status=503"
+        File(directory, "monitor-connection.log").writeText("$old\n")
+        val writer = SupervisorJob()
+        val reader = SupervisorJob()
+        try {
+            val first = log(CoroutineScope(writer), directory)
+            first.listenerPosted(1)
+            first.listenerCaptured(1, 20, queued = true)
+            val saved = first.snapshot()!!
+            assertEquals(3, saved.count)
+            writer.cancelAndJoin()
+            val reopened = log(CoroutineScope(reader), directory).snapshot()!!
+            assertEquals(saved, reopened)
+            assertTrue(reopened.text.startsWith(old))
+            assertTrue(reopened.text.contains("event=LISTENER_CAPTURE_FINISHED sample=1 delay_ms=20 queued=true"))
+        } finally {
+            writer.cancelAndJoin()
+            reader.cancelAndJoin()
+        }
     }
 }

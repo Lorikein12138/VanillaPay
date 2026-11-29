@@ -6,24 +6,27 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -39,9 +42,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.coroutines.coroutineContext
 
-fun notificationAccess(context: Context) =
-    context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
-
 internal fun todayStart(): Long = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 internal fun yuan(cents: Long) = "¥${BigDecimal.valueOf(cents, 2).toPlainString()}"
@@ -54,31 +54,38 @@ class MonitorService : Service() {
     private val app get() = application as MonitorApp
     private val dao get() = app.database.dao()
     private val diagnostics get() = app.connectionDiagnostics
-    private var permissionSkipped = false
+    private lateinit var heartbeat: MonitorHeartbeat
+    private val screenOn = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) heartbeat.wake(HeartbeatTrigger.SCREEN_ON)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         diagnostics.record(DiagnosticEvent.SERVICE_CREATED)
-        val initial = MonitorNotifications.offline(0)
+        val initial = MonitorNotifications.waiting
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, MonitorNotifications.ID, MonitorNotifications.build(this, initial), type)
+        heartbeat = MonitorHeartbeat(app)
+        app.attachHeartbeat(heartbeat)
+        heartbeat.start()
+        ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
         tasks.launch {
-            app.state.map { state -> state.loaded to state.session?.takeIf { it.started }?.deviceId }
-                .distinctUntilChanged().collectLatest { (loaded, id) ->
+            app.state.map { state -> state.loaded to state.activeBinding }
+                .distinctUntilChanged().collectLatest { (loaded, binding) ->
                     if (!loaded) return@collectLatest
-                    if (id == null) {
+                    if (binding == null) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         if (app.state.value.session == null) MonitorNotifications.stopped(this@MonitorService)
                         stopSelf()
                         return@collectLatest
                     }
-                    kotlinx.coroutines.coroutineScope {
-                        val heartbeatWake = Channel<Long>(Channel.CONFLATED)
-                        launch { heartbeat(id, heartbeatWake) }
-                        launch { upload(id, heartbeatWake) }
-                        launch { notifications(id, initial) }
+                    coroutineScope {
+                        launch { upload(binding) }
+                        launch { notifications(binding, initial) }
                     }
                 }
         }
@@ -90,54 +97,23 @@ class MonitorService : Service() {
     }
 
     override fun onDestroy() {
+        app.detachHeartbeat(heartbeat)
+        heartbeat.close()
         tasks.cancel()
+        unregisterReceiver(screenOn)
         diagnostics.record(DiagnosticEvent.SERVICE_DESTROYED)
         super.onDestroy()
     }
 
-    private fun session(id: String) = app.state.value.session?.takeIf { it.deviceId == id }
-
-    private suspend fun heartbeat(id: String, wake: Channel<Long>) {
-        var scheduledAt = SystemClock.elapsedRealtime()
-        while (coroutineContext.isActive) {
-            val session = session(id) ?: return
-            if (!notificationAccess(this)) {
-                if (!permissionSkipped) {
-                    permissionSkipped = true
-                    diagnostics.record(DiagnosticEvent.PERMISSION_SKIPPED)
-                }
-                app.offline(id)
-                scheduledAt = SystemClock.elapsedRealtime() + 3_000
-                delay(3_000)
-                continue
-            }
-            if (permissionSkipped) {
-                permissionSkipped = false
-                diagnostics.record(DiagnosticEvent.PERMISSION_RESTORED)
-            }
-            try {
-                app.heartbeat(id, diagnostics.observeHeartbeat(SystemClock.elapsedRealtime() - scheduledAt) {
-                    app.api.heartbeat(session)
-                })
-            } catch (e: ApiFailure) {
-                if (e.unauthorized) { app.forget(id); return }
-                app.offline(id)
-            } catch (_: IOException) {
-                app.offline(id)
-            } catch (_: JSONException) {
-                app.offline(id)
-            }
-            val interval = session(id)?.interval ?: return
-            val deadline = SystemClock.elapsedRealtime() + interval * 1_000L
-            val wakeAt = withTimeoutOrNull(interval * 1_000L) { wake.receive() }
-            // A wake queued during the previous request asks for another heartbeat as soon as it finishes.
-            scheduledAt = wakeAt?.coerceIn(deadline - interval * 1_000L, deadline) ?: deadline
-        }
+    private fun session(binding: Any): Credential? {
+        val state = app.state.value
+        return state.session.takeIf { state.activeBinding === binding }
     }
 
-    private suspend fun upload(id: String, wake: Channel<Long>) {
+    private suspend fun upload(binding: Any) {
         while (coroutineContext.isActive) {
-            val session = session(id) ?: return
+            val session = session(binding) ?: return
+            val id = session.deviceId
             val now = System.currentTimeMillis()
             val receipt = dao.next(id, now)
             if (receipt == null) {
@@ -150,9 +126,9 @@ class MonitorService : Service() {
                 val result = app.api.report(session, receipt.payload)
                 dao.complete(receipt.eventId, if (result.matched) MATCHED else UNMATCHED,
                     result.tradeNo ?: result.reason, System.currentTimeMillis())
-                if (!app.state.value.online) wake.trySend(SystemClock.elapsedRealtime())
+                if (session(binding) != null) heartbeat.wake(HeartbeatTrigger.UPLOAD)
             } catch (e: ApiFailure) {
-                if (e.unauthorized) { app.forget(id); return }
+                if (e.unauthorized) { app.forgetBinding(binding); return }
                 if (e.retryable) retry(receipt) else dao.complete(receipt.eventId, FAILED, e.code.ifBlank { "HTTP ${e.status}" }, System.currentTimeMillis())
             } catch (_: IOException) {
                 retry(receipt)
@@ -166,41 +142,67 @@ class MonitorService : Service() {
         dao.retry(receipt.eventId, (receipt.attempts + 1).coerceAtMost(30), System.currentTimeMillis() + retryDelay(receipt.attempts))
     }
 
-    private suspend fun notifications(id: String, initial: NoticeCopy) {
+    private suspend fun notifications(binding: Any, initial: NoticeCopy) = coroutineScope {
         var previous = initial
-        while (coroutineContext.isActive && session(id) != null) {
-            val state = app.state.value
-            val copy = when {
-                !notificationAccess(this) -> MonitorNotifications.paused
-                !state.online -> MonitorNotifications.offline(dao.pending(id).first())
-                else -> {
-                    val last = dao.recent(id).first().firstOrNull { it.status == MATCHED || it.status == UNMATCHED }
-                    MonitorNotifications.online(dao.reported(id, todayStart()).first(), last)
+        val statistics = MutableStateFlow<NoticeStatistics?>(null)
+        val statisticsJob = launch {
+            while (isActive) {
+                val id = session(binding)?.deviceId ?: return@launch
+                val pending = dao.pending(id).first()
+                val reported = dao.reported(id, todayStart()).first()
+                val last = dao.recent(id).first().firstOrNull { it.status == MATCHED || it.status == UNMATCHED }
+                statistics.value = NoticeStatistics(reported, pending, last)
+                delay(2_000)
+            }
+        }
+        val changes = combine(app.listener.state, app.heartbeat.map { it.sample }, statistics, ::Triple)
+        try {
+            while (isActive) {
+                val state = app.state.value
+                if (state.activeBinding !== binding) return@coroutineScope
+                val listener = app.listener.refresh()
+                app.checkRebind(listener)
+                val runtime = app.heartbeat.value
+                val currentStats = statistics.value
+                val connection = runtime.connection(state, listener, SystemClock.elapsedRealtime())
+                val copy = MonitorNotifications.monitoring(connection, currentStats)
+                if (copy != previous) {
+                    MonitorNotifications.post(this@MonitorService, copy)
+                    previous = copy
+                }
+                withTimeoutOrNull(2_000) {
+                    changes.first { it.first != listener || it.second != runtime.sample || it.third != currentStats }
                 }
             }
-            if (copy != previous && session(id) != null) {
-                MonitorNotifications.post(this, copy)
-                previous = copy
-            }
-            delay(2_000)
+        } finally {
+            statisticsJob.cancel()
         }
     }
 }
 
-data class NoticeCopy(val status: String, val title: String, val body: String)
+internal data class NoticeStatistics(val reported: Int, val pending: Int, val last: Receipt?)
+
+data class NoticeCopy(val status: String?, val title: String, val body: String)
 
 object MonitorNotifications {
     const val ID = 100
     private const val CHANNEL = "monitor-status"
-    val paused = NoticeCopy("已暂停", "读不到收款通知了", "通知读取权限被关闭，轻点重新开启")
+    internal val waiting = NoticeCopy("等待心跳", "收款监控", "正在检查通知监听")
     private val stopped = NoticeCopy("已停止", "这台手机已解绑", "不再上报到账，轻点重新绑定")
 
-    fun online(count: Int, last: Receipt?) = NoticeCopy("在线", "收款监听中", buildString {
-        append("今日已上报 $count 笔")
-        if (last != null) append("，最近一笔 ${yuan(last.cents)}（${localTime(last.occurredAt, "HH:mm")}）")
-    })
-
-    fun offline(pending: Int) = NoticeCopy("离线", "网络已断开，监听没有中断", "${pending} 笔到账暂存在本机，联网后自动补传")
+    internal fun monitoring(connection: MonitorConnection, statistics: NoticeStatistics?): NoticeCopy {
+        val detail = listOfNotNull(
+            connection.listenerLabel.takeUnless { connection.connected },
+            connection.heartbeat.label.takeUnless { connection.heartbeat == HeartbeatHealth.CONFIRMED },
+        ).joinToString(" · ")
+        val summary = listOfNotNull(
+            detail.takeIf { it.isNotEmpty() },
+            connection.confirmationLabel,
+            statistics?.let { "今日已上报 ${it.reported} 笔" + if (it.pending > 0) "，待上传 ${it.pending} 笔" else "" },
+            statistics?.last?.let { "最近一笔 ${yuan(it.cents)}（${localTime(it.occurredAt, "HH:mm")}）" },
+        )
+        return NoticeCopy(null, "收款监控", summary.joinToString("\n"))
+    }
 
     fun stopped(context: Context) = post(context, stopped)
 
