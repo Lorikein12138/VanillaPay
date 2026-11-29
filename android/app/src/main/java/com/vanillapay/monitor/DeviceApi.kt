@@ -1,5 +1,7 @@
 package com.vanillapay.monitor
 
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -18,6 +20,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 
 data class Pairing(val base: String, val code: String)
 
@@ -70,7 +73,20 @@ data class Credential(
     override fun toString() = "Credential(deviceId=$deviceId)"
 }
 
-data class Heartbeat(val offsetMillis: Long, val interval: Int, val online: Boolean, val banned: Boolean)
+internal data class ClockAnchor(val wall: Long, val elapsed: Long) {
+    // Allow sampling jitter and small clock slews while rejecting a material wall-time correction.
+    fun sameClock(other: ClockAnchor) = abs((wall - other.wall) - (elapsed - other.elapsed)) <= 1_000
+
+    companion object {
+        fun now() = ClockAnchor(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+    }
+}
+
+internal data class ClockCalibration(val offsetMillis: Long, val anchor: ClockAnchor)
+
+internal data class Heartbeat(val calibration: ClockCalibration?, val interval: Int, val online: Boolean, val banned: Boolean)
+
+internal class HeartbeatSubmissionSkipped : CancellationException()
 
 data class ReportResult(val matched: Boolean, val tradeNo: String?, val reason: String?)
 
@@ -110,11 +126,20 @@ class DeviceApi(private val client: OkHttpClient = OkHttpClient.Builder()
             Instant.parse(data.getString("server_time")).toEpochMilli(), interval(data), offset(data, start))
     }
 
-    suspend fun heartbeat(session: Credential): Heartbeat {
-        val start = System.currentTimeMillis()
+    internal suspend fun heartbeat(
+        session: Credential, timing: HeartbeatTiming, enqueue: (() -> Unit) -> Boolean,
+    ): Heartbeat {
+        val start = ClockAnchor.now()
         val data = send(session.base, "api/v1/device/heartbeat", session.token, JSONObject()
-            .put("app_version", BuildConfig.VERSION_NAME).put("device_time", Instant.ofEpochMilli(start).toString()).toString()).getJSONObject("data")
-        return Heartbeat(offset(data, start), interval(data), data.getBoolean("online"), data.getBoolean("merchant_banned"))
+            .put("app_version", BuildConfig.VERSION_NAME).put("device_time", Instant.ofEpochMilli(start.wall).toString()).toString(),
+            timing, enqueue)
+            .getJSONObject("data")
+        val end = ClockAnchor.now()
+        val serverTime = Instant.parse(data.getString("server_time")).toEpochMilli()
+        val calibration = if (start.sameClock(end)) {
+            ClockCalibration(serverTime - (start.wall + (end.wall - start.wall) / 2), end)
+        } else null
+        return Heartbeat(calibration, interval(data), data.getBoolean("online"), data.getBoolean("merchant_banned"))
     }
 
     suspend fun report(session: Credential, payload: String): ReportResult {
@@ -135,7 +160,10 @@ class DeviceApi(private val client: OkHttpClient = OkHttpClient.Builder()
         return Instant.parse(data.getString("server_time")).toEpochMilli() - (start + (end - start) / 2)
     }
 
-    private suspend fun send(base: String, path: String, token: String?, payload: String?): JSONObject {
+    private suspend fun send(
+        base: String, path: String, token: String?, payload: String?, timing: HeartbeatTiming? = null,
+        enqueue: ((() -> Unit) -> Boolean)? = null,
+    ): JSONObject {
         val url = requireNotNull(siteUrl(base)).newBuilder().addPathSegments(path).build()
         val request = Request.Builder().url(url).apply {
             if (token != null) header("Authorization", "Bearer $token")
@@ -144,10 +172,14 @@ class DeviceApi(private val client: OkHttpClient = OkHttpClient.Builder()
         return suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+            val callback = object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    timing?.callback()
+                    continuation.resumeWithException(e)
+                }
 
                 override fun onResponse(call: Call, response: Response) {
+                    timing?.callback()
                     val result = runCatching {
                         response.use {
                             if (it.code == 204) return@use JSONObject()
@@ -162,7 +194,10 @@ class DeviceApi(private val client: OkHttpClient = OkHttpClient.Builder()
                     }
                     continuation.resumeWith(result)
                 }
-            })
+            }
+            timing?.enqueuing()
+            if (enqueue == null) call.enqueue(callback)
+            else if (!enqueue { call.enqueue(callback) }) continuation.resumeWithException(HeartbeatSubmissionSkipped())
         }
     }
 }

@@ -15,9 +15,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ConnectionDiagnosticsRoute(
     diagnostics: MonitorDiagnostics,
-    access: Boolean,
     monitoring: Boolean,
-    online: Boolean,
+    connection: MonitorConnection,
     busy: Boolean,
     message: String?,
     back: () -> Unit,
@@ -38,7 +37,7 @@ internal fun ConnectionDiagnosticsRoute(
         }
     }
 
-    ConnectionDiagnosticsScreen(access, monitoring, online, snapshot, loading, busy, message, back,
+    ConnectionDiagnosticsScreen(monitoring, connection, snapshot, loading, busy, message, back,
         export = export,
         share = share,
         clear = { confirmClear = true },
@@ -61,9 +60,8 @@ internal fun ConnectionDiagnosticsRoute(
 
 @Composable
 internal fun ConnectionDiagnosticsScreen(
-    access: Boolean,
     monitoring: Boolean,
-    online: Boolean,
+    connection: MonitorConnection,
     snapshot: DiagnosticSnapshot?,
     loading: Boolean,
     busy: Boolean,
@@ -73,19 +71,17 @@ internal fun ConnectionDiagnosticsScreen(
     share: () -> Unit,
     clear: () -> Unit,
 ) {
-    val status = when {
-        !monitoring -> "未开始监听"
-        !access -> "通知读取权限已关闭"
-        online -> "心跳在线"
-        else -> "心跳离线"
-    }
     val hasLogs = (snapshot?.count ?: 0) > 0
     val enabled = !snapshot?.text.isNullOrEmpty() && !busy
     val button = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     Screen(topBar = { BackHeader("连接诊断", back) }) {
         Paragraph("记录心跳和监听状态，最多保留 24 小时。可手动导出或分享脱敏日志文件。")
         Panel {
-            Headline(status)
+            Headline(if (monitoring) connection.listenerLabel else "未开始监听")
+            if (monitoring) {
+                Caption(connection.heartbeat.label)
+                connection.confirmationLabel?.let { Caption(it) }
+            }
             when {
                 loading -> Caption("正在读取诊断日志…")
                 snapshot == null -> Caption("无法读取诊断日志。可尝试清除后重新记录。")

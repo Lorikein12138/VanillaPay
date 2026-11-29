@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -25,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +47,7 @@ import java.io.IOException
 class MainActivity : ComponentActivity() {
     private val app get() = application as MonitorApp
     private var refresh by mutableIntStateOf(0)
+    private var elapsed by mutableLongStateOf(SystemClock.elapsedRealtime())
     private var reopen by mutableIntStateOf(0)
     private var scanResult by mutableStateOf<String?>(null)
     private var diagnosticDocumentPending by mutableStateOf(false)
@@ -90,6 +93,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refresh++
+        elapsed = SystemClock.elapsedRealtime()
+        app.listener.refresh()
+        app.wakeHeartbeat(HeartbeatTrigger.FOREGROUND)
+        lifecycleScope.launch { app.revive() }
     }
 
     private fun scan() = scanner.launch(Intent(this, ScannerActivity::class.java))
@@ -145,6 +152,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Content() {
         val state by app.state.collectAsState()
+        val listener by app.listener.state.collectAsState()
+        val heartbeat by app.heartbeat.collectAsState()
         val scope = rememberCoroutineScope()
         var screen by rememberSaveable { mutableStateOf("home") }
         var diagnosticBack by rememberSaveable { mutableStateOf("home") }
@@ -158,8 +167,8 @@ class MainActivity : ComponentActivity() {
         var message by remember { mutableStateOf<String?>(null) }
         var startup by rememberSaveable { mutableStateOf(false) }
         var sources by rememberSaveable { mutableStateOf(false) }
-        var now by remember { mutableStateOf(System.currentTimeMillis()) }
-        val access = remember(refresh, now) { notificationAccess(this) }
+        val connection = heartbeat.connection(state, listener, elapsed)
+        val access = connection.access
         val posting = remember(refresh) { NotificationManagerCompat.from(this).areNotificationsEnabled() }
         val battery = remember(refresh) { getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) }
         val channels = remember(refresh) { installedChannels() }
@@ -193,7 +202,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             while (true) {
                 delay(1_000)
-                now = System.currentTimeMillis()
+                app.listener.refresh()
+                elapsed = SystemClock.elapsedRealtime()
             }
         }
         LaunchedEffect(reopen) {
@@ -204,7 +214,6 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(session?.deviceId, session?.started) {
             if (session == null && screen == "settings") screen = "home"
-            if (session?.started == true) runCatching { app.launchService() }
         }
         LaunchedEffect(scanResult) {
             val raw = scanResult ?: return@LaunchedEffect
@@ -227,7 +236,7 @@ class MainActivity : ComponentActivity() {
         when {
             !state.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             screen == "connection-diagnostics" -> ConnectionDiagnosticsRoute(
-                app.connectionDiagnostics, access, session?.started == true, state.online,
+                app.connectionDiagnostics, session?.started == true, connection,
                 busy = diagnosticDocumentPending || app.diagnosticLogActions.busy,
                 message = app.diagnosticLogActions.message,
                 back = { screen = diagnosticDestination() },
@@ -299,11 +308,11 @@ class MainActivity : ComponentActivity() {
             )
             else -> {
                 val id = session.deviceId
-                val today = remember(now) { todayStart() }
+                val today = remember(elapsed) { todayStart() }
                 val receipts by remember(id) { dao.recent(id) }.collectAsState(emptyList())
                 val pending by remember(id) { dao.pending(id) }.collectAsState(0)
                 val reported by remember(id, today) { dao.reported(id, today) }.collectAsState(0)
-                HomeScreen(state, access, channels, receipts, reported, pending, now, ::finishAndRemoveTask,
+                HomeScreen(state, connection, channels, receipts, reported, pending, ::finishAndRemoveTask,
                     settings = { error = null; screen = "settings" }, restoreAccess = ::openAccess)
             }
         }

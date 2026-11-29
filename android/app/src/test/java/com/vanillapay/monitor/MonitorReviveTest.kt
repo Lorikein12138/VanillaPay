@@ -5,17 +5,23 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
+import android.os.Process
+import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.vanillapay.monitor.parse.Channel
 import com.vanillapay.monitor.parse.PaymentNotice
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -30,8 +36,13 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowApplication
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class ReviveActionsTest {
     private val session = Credential("https://example.test/", "device-a", "fixture", "Phone", 0, 60, 0, started = true)
@@ -44,6 +55,49 @@ class ReviveActionsTest {
         assertEquals(ReviveActions(false, false), reviveActions(state, false, false))
         assertEquals(ReviveActions(true, false), reviveActions(state, true, true))
         assertEquals(ReviveActions(true, true), reviveActions(state, true, false))
+    }
+
+    @Test fun rebindWaitsForColdBindingAndCapsBackoffAcrossRecoveryRounds() {
+        val rebind = ListenerRebind()
+        val binding = Any()
+        val waiting = ListenerStatus(authorized = true)
+        val disconnected = waiting.copy(phase = ListenerPhase.DISCONNECTED)
+        assertFalse(rebind.shouldRequest(binding, waiting, 0))
+        assertFalse(rebind.shouldRequest(binding, waiting, 2_999))
+        assertTrue(rebind.shouldRequest(binding, waiting, 3_000))
+        assertFalse(rebind.shouldRequest(binding, disconnected, 32_999))
+        assertTrue(rebind.shouldRequest(binding, disconnected, 33_000))
+        assertFalse(rebind.shouldRequest(binding, disconnected, 92_999))
+        assertTrue(rebind.shouldRequest(binding, disconnected, 93_000))
+        assertFalse(rebind.shouldRequest(binding, disconnected, 212_999))
+        assertTrue(rebind.shouldRequest(binding, disconnected, 213_000))
+        assertFalse(rebind.shouldRequest(binding, disconnected, 332_999))
+        assertTrue(rebind.shouldRequest(binding, disconnected, 333_000))
+        assertFalse(rebind.shouldRequest(binding, waiting.copy(phase = ListenerPhase.CONNECTED), 335_000))
+        assertFalse(rebind.shouldRequest(Any(), disconnected.copy(authorized = false), 350_000))
+        val newBinding = Any()
+        assertFalse(rebind.shouldRequest(newBinding, disconnected, 362_999))
+        assertTrue(rebind.shouldRequest(newBinding, disconnected, 363_000))
+        assertTrue(rebind.shouldRequest(newBinding, disconnected, 393_000))
+        assertFalse(rebind.shouldRequest(null, disconnected, 600_000))
+    }
+
+    @Test fun heartbeatExpiresAt90SecondsInElapsedTimeAndRequiresSameListenerGeneration() {
+        val state = MonitorState(loaded = true, session = session)
+        val listener = ListenerStatus(authorized = true, phase = ListenerPhase.CONNECTED, generation = 4)
+        val accepted = HeartbeatConfirmation(1_000, 1_795_000_000_000)
+        val confirmed = HeartbeatSample(state.binding, 4, HeartbeatHealth.CONFIRMED, accepted)
+        val runtime = HeartbeatRuntime(sample = confirmed)
+        assertEquals(HeartbeatHealth.CONFIRMED, runtime.connection(state, listener, 90_999).heartbeat)
+        assertEquals(HeartbeatHealth.CONFIRMED, runtime.copy(sample = confirmed.copy(
+            confirmation = accepted.copy(wallTime = 0),
+        )).connection(state, listener, 90_999).heartbeat)
+        val expired = runtime.connection(state, listener, 91_000)
+        assertTrue(expired.connected)
+        assertEquals(HeartbeatHealth.EXPIRED, expired.heartbeat)
+        assertEquals(accepted, expired.confirmation)
+        assertEquals(HeartbeatHealth.WAITING, runtime.connection(state, listener.copy(generation = 5), 15_000).heartbeat)
+        assertEquals(HeartbeatHealth.WAITING, runtime.connection(state.copy(binding = Any()), listener, 15_000).heartbeat)
     }
 }
 
@@ -70,10 +124,10 @@ class MonitorReviveTest {
             val monitor = ComponentName(app, MonitorService::class.java)
             assertEquals("create", monitor, shadowOf(app).nextStartedService?.component)
             service.get().onListenerConnected()
-            assertTrue(app.listenerConnected)
+            assertTrue(app.listener.state.value.connected)
             assertEquals("connect", monitor, shadowOf(app).nextStartedService?.component)
             service.get().onListenerDisconnected()
-            assertFalse(app.listenerConnected)
+            assertFalse(app.listener.state.value.connected)
             assertEquals("disconnect", monitor, shadowOf(app).nextStartedService?.component)
             val history = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
             assertTrue(history.contains("event=LISTENER_CONNECTED"))
@@ -124,7 +178,7 @@ class MonitorReviveTest {
 
     @Test fun foregroundNotificationUsesSilentDefaultImportanceChannel() {
         val manager = app.getSystemService(NotificationManager::class.java)
-        val notice = MonitorNotifications.build(app, MonitorNotifications.offline(0))
+        val notice = MonitorNotifications.build(app, MonitorNotifications.waiting)
         val channel = manager.getNotificationChannel(notice.channelId)
         assertEquals("monitor-status", channel.id)
         assertEquals("收款监听", channel.name.toString())
@@ -143,14 +197,14 @@ class MonitorReviveTest {
         manager.createNotificationChannels(listOf(legacy, other))
         assertNotNull(manager.getNotificationChannel("payment-monitor"))
 
-        MonitorNotifications.build(app, MonitorNotifications.offline(0))
+        MonitorNotifications.build(app, MonitorNotifications.waiting)
 
         assertNull(manager.getNotificationChannel("payment-monitor"))
         assertNotNull(manager.getNotificationChannel("other"))
     }
 
     @Test fun foregroundNotificationShowsImmediatelyAndSilentlyWithServiceRanking() {
-        val notice = MonitorNotifications.build(app, MonitorNotifications.offline(0))
+        val notice = MonitorNotifications.build(app, MonitorNotifications.waiting)
         // Read the platform's display policy from the built notification (hidden from the SDK stubs).
         assertTrue(ReflectionHelpers.callInstanceMethod<Boolean>(notice, "shouldShowForegroundImmediately"))
         assertTrue(notice.extras.getBoolean(Notification.EXTRA_COLORIZED))
@@ -172,7 +226,7 @@ class MonitorReviveTest {
             },
         )
 
-        val notice = MonitorNotifications.build(app, MonitorNotifications.offline(0))
+        val notice = MonitorNotifications.build(app, MonitorNotifications.waiting)
 
         assertTrue(manager.getNotificationChannel(notice.channelId).shouldVibrate())
         assertEquals(Notification.GROUP_ALERT_SUMMARY, notice.groupAlertBehavior)
@@ -181,49 +235,52 @@ class MonitorReviveTest {
     @Test fun foregroundNotificationStateUpdateReusesIdAndKeepsOnlyAlertOnce() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val manager = app.getSystemService(NotificationManager::class.java)
-        val offline = MonitorNotifications.offline(0)
-        MonitorNotifications.post(app, offline)
+        val initial = MonitorNotifications.waiting
+        MonitorNotifications.post(app, initial)
         val first = manager.activeNotifications.single()
         assertEquals(100, first.id)
-        assertEquals(offline.status, first.notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        assertEquals(initial.status, first.notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
 
-        MonitorNotifications.post(app, MonitorNotifications.paused)
+        val paused = MonitorNotifications.monitoring(MonitorConnection(false, false, HeartbeatHealth.WAITING), null)
+        MonitorNotifications.post(app, paused)
         val active = manager.activeNotifications
         assertEquals(1, active.size)
         val second = active.single()
         assertEquals(first.id, second.id)
-        assertEquals(MonitorNotifications.paused.status, second.notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        assertTrue(second.notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.contains("通知读取权限已关闭") == true)
         assertNull(second.notification.group)
         assertTrue(second.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
     }
 
-    @Test fun successfulUploadWhileOfflineWakesHeartbeatBeforeItsNormalInterval() {
+    @Test fun lostHeartbeatResponseAndSuccessfulUploadDoNotAdvanceTheNormalInterval() {
         MockWebServer().use { server ->
             server.start()
-            setState(MonitorState(loaded = true, session = session.copy(base = server.url("/").toString()), online = true))
+            setState(MonitorState(loaded = true, session = session.copy(base = server.url("/").toString(), interval = 30)))
             setNotificationAccess(true)
-            server.enqueue(MockResponse().setResponseCode(503))
+            connectListener()
+            server.enqueue(MockResponse().setBody("x".repeat(512)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
             server.enqueue(MockResponse().setBody("""{"data":{"match_state":"matched","trade_no":"order-1"}}"""))
             server.enqueue(MockResponse().setResponseCode(503))
             val service = Robolectric.buildService(MonitorService::class.java).create()
             try {
                 service.get().onStartCommand(null, 0, 1)
                 assertEquals("/api/v1/device/heartbeat", nextRequestPath(server))
-                waitFor { !app.state.value.online }
+                waitFor { app.heartbeat.value.sample?.health == HeartbeatHealth.FAILED }
 
+                ShadowSystemClock.advanceBy(19, TimeUnit.SECONDS)
                 runBlocking {
                     val now = System.currentTimeMillis()
                     app.capture(PaymentNotice("provider", Channel.WeChat.packageName, now, now,
                         "微信支付", "微信支付收款0.01元"), session.deviceId)
                 }
                 assertEquals("/api/v1/device/receipts", nextRequestPath(server))
-                // The paused main looper never advances to the 60-second heartbeat timer.
-                assertEquals("/api/v1/device/heartbeat", nextRequestPath(server))
-                assertFalse(app.state.value.online)
-                assertEquals(MATCHED, runBlocking { app.database.dao().recent(session.deviceId).first().single().status })
+                waitFor { runBlocking { app.database.dao().recent(session.deviceId).first().single().status } == MATCHED }
+                assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+                ShadowSystemClock.advanceBy(11, TimeUnit.SECONDS)
+                assertEquals("Bearer fixture", takeHeartbeatWithoutMain(server))
                 waitFor {
                     runBlocking { app.connectionDiagnostics.snapshot() }!!.text.lineSequence()
-                        .count { it.contains("event=HEARTBEAT_HTTP") && it.endsWith("http_status=503") } == 2
+                        .count { it.contains("event=HEARTBEAT_HTTP") && it.endsWith("http_status=503") } == 1
                 }
                 val history = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
                 assertTrue(history.contains("event=STICKY_RESTART"))
@@ -262,6 +319,33 @@ class MonitorReviveTest {
         }
     }
 
+    @Test fun deliveredReceiptStillEntersQueueWhenListenerIsLocallyDisconnected() {
+        setState(MonitorState(loaded = true, session = session))
+        setNotificationAccess(false)
+        val listener = Robolectric.buildService(PaymentNotificationListener::class.java).create()
+        try {
+            listener.get().onListenerDisconnected()
+            val now = System.currentTimeMillis()
+            val packageName = Channel.WeChat.packageName
+            val notice = Notification.Builder(app, "test").setWhen(now)
+                .setContentTitle("微信支付").setContentText("微信支付收款0.01元").build()
+            @Suppress("DEPRECATION")
+            listener.get().onNotificationPosted(StatusBarNotification(
+                packageName, packageName, 1, null, 0, 0, 0, notice, Process.myUserHandle(), now,
+            ))
+            waitFor { runBlocking { app.database.dao().pending(session.deviceId).first() } == 1 }
+            assertFalse(app.listener.state.value.connected)
+            waitFor {
+                val history = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
+                history.contains("event=LISTENER_POSTED") &&
+                    history.lineSequence().any { it.contains("event=LISTENER_CAPTURE_FINISHED") && it.endsWith("queued=true") }
+            }
+        } finally {
+            listener.destroy()
+            app.database.close()
+        }
+    }
+
     @Test fun heartbeatSkipsWithoutPermissionAndLogsOnlyOneSkipAndRecovery() {
         MockWebServer().use { server ->
             server.start()
@@ -270,16 +354,237 @@ class MonitorReviveTest {
             val service = Robolectric.buildService(MonitorService::class.java).create()
             try {
                 val looper = shadowOf(Looper.getMainLooper())
+                awaitBackground { app.listener.state.value.authorized == false }
                 looper.idleFor(6, TimeUnit.SECONDS)
                 assertEquals(0, server.requestCount)
                 setNotificationAccess(true)
+                app.listener.refresh()
+                assertFalse(app.listener.state.value.connected)
+                assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
                 server.enqueue(MockResponse().setResponseCode(503))
-                looper.idleFor(3, TimeUnit.SECONDS)
+                connectListener()
                 assertEquals("/api/v1/device/heartbeat", nextRequestPath(server))
                 val history = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
                 assertEquals(1, history.lineSequence().count { it.endsWith("event=PERMISSION_SKIPPED") })
                 assertEquals(1, history.lineSequence().count { it.endsWith("event=PERMISSION_RESTORED") })
                 assertTrue(history.indexOf("event=PERMISSION_RESTORED") < history.indexOf("event=HEARTBEAT_STARTED"))
+            } finally {
+                service.destroy()
+                app.database.close()
+            }
+        }
+    }
+
+    @Test fun componentGrantAndCurrentListenerInstanceAreRequired() {
+        val manager = shadowOf(app.getSystemService(NotificationManager::class.java))
+        manager.setNotificationListenerAccessGranted(ComponentName(app.packageName, "AnotherListener"), true)
+        assertFalse(notificationAccess(app))
+        setNotificationAccess(true)
+        val first = connectListener()
+        val second = connectListener()
+        val connected = app.listener.state.value
+        app.listener.disconnected(first)
+        app.listener.destroyed(first)
+        app.listener.connected(first)
+        assertEquals(connected, app.listener.state.value)
+
+        setNotificationAccess(false)
+        assertFalse(app.listener.refresh().connected)
+        setNotificationAccess(true)
+        assertFalse(app.listener.refresh().connected)
+        app.listener.connected(second)
+        assertTrue(app.listener.state.value.connected)
+        assertTrue(app.listener.state.value.generation > connected.generation)
+    }
+
+    @Test fun heartbeatTimerAndServerIntervalWorkWithoutMainAndSkipMissedPeriodsAfterSleep() {
+        MockWebServer().use { server ->
+            setNotificationAccess(true)
+            connectListener()
+            val original = session.copy(base = server.url("/").toString())
+            setState(MonitorState(loaded = true, session = original))
+            repeat(7) { enqueueHeartbeat(server) }
+            val sealing = CountDownLatch(1)
+            val releaseSeal = CountDownLatch(1)
+            installTestVault(app) {
+                sealing.countDown()
+                check(releaseSeal.await(10, TimeUnit.SECONDS))
+            }
+            val sessionLock = ReflectionHelpers.getField<Mutex>(app, "sessionLock")
+            assertTrue(sessionLock.tryLock())
+            ReflectionHelpers.callInstanceMethod<Unit>(app, "startHeartbeatWriter")
+            val service = Robolectric.buildService(MonitorService::class.java).create()
+            var lockHeld = true
+            try {
+                var mainRan = false
+                Handler(Looper.getMainLooper()).post { mainRan = true }
+                val start = SystemClock.elapsedRealtime()
+                for (index in 0L..3L) {
+                    if (index > 0) ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+                    takeHeartbeatWithoutMain(server)
+                    awaitBackground { app.heartbeat.value.sample?.confirmation?.startedAt == start + index * 30_000 }
+                }
+                ShadowSystemClock.advanceBy(5, TimeUnit.SECONDS)
+                assertFalse(mainRan)
+                assertEquals(60, app.state.value.session?.interval)
+                val uptime = SystemClock.uptimeMillis()
+                ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(120))
+                assertEquals(uptime, SystemClock.uptimeMillis())
+                assertEquals(start + 215_000, SystemClock.elapsedRealtime())
+                takeHeartbeatWithoutMain(server)
+                awaitBackground { app.heartbeat.value.sample?.confirmation?.startedAt == start + 215_000 }
+                assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+                assertFalse(mainRan)
+                val history = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
+                assertTrue(history.contains("schedule_delay_ms=95000"))
+                assertEquals(5, history.lineSequence().count { it.contains("event=HEARTBEAT_SUCCESS ") })
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(mainRan)
+                val resumed = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
+                assertTrue(resumed.contains("event=MAIN_DISPATCH"))
+                ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+                takeHeartbeatWithoutMain(server)
+                awaitBackground { app.heartbeat.value.sample?.confirmation?.startedAt == start + 245_000 }
+                assertEquals(60, app.state.value.session?.interval)
+                sessionLock.unlock()
+                lockHeld = false
+                waitFor { app.state.value.session?.interval == 30 && sealing.count == 0L }
+                ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+                takeHeartbeatWithoutMain(server)
+                awaitBackground { app.heartbeat.value.sample?.confirmation?.startedAt == start + 275_000 }
+                assertEquals(1L, releaseSeal.count)
+                releaseSeal.countDown()
+                waitFor {
+                    if (!sessionLock.tryLock()) false else {
+                        sessionLock.unlock()
+                        true
+                    }
+                }
+                assertFalse(runBlocking { app.connectionDiagnostics.snapshot() }!!.text.contains("event=HEARTBEAT_PERSIST_FAILED"))
+                assertEquals(HeartbeatHealth.CONFIRMED, app.heartbeat.value.sample?.health)
+            } finally {
+                releaseSeal.countDown()
+                if (lockHeld) sessionLock.unlock()
+                service.destroy()
+                app.database.close()
+            }
+        }
+    }
+
+    @Test fun repeatedStartsAndWakesKeepOneRequestAndDropHintsAfterSuccess() {
+        MockWebServer().use { server ->
+            val release = CountDownLatch(1)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    release.await(5, TimeUnit.SECONDS)
+                    return heartbeatResponse()
+                }
+            }
+            setNotificationAccess(true)
+            connectListener()
+            setState(MonitorState(loaded = true, session = session.copy(base = server.url("/").toString())))
+            val service = Robolectric.buildService(MonitorService::class.java).create()
+            try {
+                takeHeartbeatWithoutMain(server)
+                ShadowSystemClock.advanceBy(10, TimeUnit.SECONDS)
+                repeat(10) {
+                    service.get().onStartCommand(null, 0, it + 1)
+                    app.wakeHeartbeat(HeartbeatTrigger.UPLOAD)
+                    app.wakeHeartbeat(HeartbeatTrigger.FOREGROUND)
+                    app.wakeHeartbeat(HeartbeatTrigger.SCREEN_ON)
+                }
+                assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+                release.countDown()
+                awaitBackground { app.heartbeat.value.sample?.health == HeartbeatHealth.CONFIRMED }
+                assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+                assertEquals(1, server.requestCount)
+            } finally {
+                release.countDown()
+                service.destroy()
+                app.database.close()
+            }
+        }
+    }
+
+    @Test fun responseFromDisconnectedListenerDoesNotConfirmTheNewConnection() {
+        MockWebServer().use { server ->
+            val release = CountDownLatch(1)
+            val count = AtomicInteger()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (count.incrementAndGet() != 1) return MockResponse().setResponseCode(503)
+                    release.await(5, TimeUnit.SECONDS)
+                    return heartbeatResponse()
+                }
+            }
+            setNotificationAccess(true)
+            val instance = connectListener()
+            setState(MonitorState(loaded = true, session = session.copy(base = server.url("/").toString(), interval = 30)))
+            val service = Robolectric.buildService(MonitorService::class.java).create()
+            try {
+                takeHeartbeatWithoutMain(server)
+                app.listener.disconnected(instance)
+                ShadowSystemClock.advanceBy(3, TimeUnit.SECONDS)
+                app.listener.connected(instance)
+                release.countDown()
+                assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+                assertNull(app.heartbeat.value.sample)
+                ShadowSystemClock.advanceBy(27, TimeUnit.SECONDS)
+                takeHeartbeatWithoutMain(server)
+                awaitBackground { app.heartbeat.value.sample?.health == HeartbeatHealth.FAILED }
+                assertEquals(app.listener.state.value.generation, app.heartbeat.value.sample?.listenerGeneration)
+                assertNull(app.heartbeat.value.sample?.confirmation)
+            } finally {
+                release.countDown()
+                service.destroy()
+                app.database.close()
+            }
+        }
+    }
+
+    @Test fun replacingBindingCancelsInFlightHeartbeatEvenIfDeviceIdIsReused() {
+        MockWebServer().use { server ->
+            setNotificationAccess(true)
+            connectListener()
+            val first = session.copy(base = server.url("/").toString(), token = "old-session")
+            setState(MonitorState(loaded = true, session = first))
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            enqueueHeartbeat(server)
+            val service = Robolectric.buildService(MonitorService::class.java).create()
+            try {
+                assertEquals("Bearer old-session", takeHeartbeatWithoutMain(server))
+                val second = MonitorState(loaded = true, session = first.copy(token = "new-session"))
+                setState(second)
+                assertEquals("Bearer new-session", takeHeartbeatWithoutMain(server))
+                awaitBackground { app.heartbeat.value.sample?.binding === second.binding }
+                val history = runBlocking { app.connectionDiagnostics.snapshot() }!!.text
+                assertTrue(history.indexOf("event=HEARTBEAT_CANCELLED") in 1 until history.lastIndexOf("event=HEARTBEAT_STARTED"))
+                assertEquals(HeartbeatHealth.CONFIRMED, app.heartbeat.value.sample?.health)
+                assertEquals(2, server.requestCount)
+            } finally {
+                service.destroy()
+                app.database.close()
+            }
+        }
+    }
+
+    @Test fun unauthorizedHeartbeatStopsImmediatelyBeforeMainCanForgetTheBinding() {
+        MockWebServer().use { server ->
+            setNotificationAccess(true)
+            connectListener()
+            setState(MonitorState(loaded = true, session = session.copy(base = server.url("/").toString())))
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"code":"DEVICE_UNAUTHORIZED"}}"""))
+            ReflectionHelpers.callInstanceMethod<Unit>(app, "startHeartbeatWriter")
+            val service = Robolectric.buildService(MonitorService::class.java).create()
+            try {
+                takeHeartbeatWithoutMain(server)
+                awaitBackground { app.heartbeat.value.sample?.health == HeartbeatHealth.REJECTED }
+                assertNotNull(app.state.value.session)
+                ShadowSystemClock.advanceBy(120, TimeUnit.SECONDS)
+                app.wakeHeartbeat(HeartbeatTrigger.SCREEN_ON)
+                app.wakeHeartbeat(HeartbeatTrigger.UPLOAD)
+                assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+                waitFor { app.state.value.session == null }
             } finally {
                 service.destroy()
                 app.database.close()
@@ -317,12 +622,36 @@ class MonitorReviveTest {
     }
 
     private fun setState(state: MonitorState) {
-        ReflectionHelpers.getField<MutableStateFlow<MonitorState>>(app, "mutableState").value = state
+        ReflectionHelpers.callInstanceMethod<Unit>(app, "publishState", ClassParameter.from(MonitorState::class.java, state))
     }
 
     private fun setNotificationAccess(enabled: Boolean) {
-        val listener = ComponentName(app, PaymentNotificationListener::class.java).flattenToString()
-        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", if (enabled) listener else "")
+        shadowOf(app.getSystemService(NotificationManager::class.java))
+            .setNotificationListenerAccessGranted(paymentListener(app), enabled)
+    }
+
+    private fun connectListener(): Any = Any().also {
+        app.listener.created(it)
+        app.listener.connected(it)
+    }
+
+    private fun enqueueHeartbeat(server: MockWebServer) = server.enqueue(heartbeatResponse())
+
+    private fun heartbeatResponse() = MockResponse().setBody("""{"data":{"server_time":"2026-11-28T08:00:00Z",
+        "heartbeat_interval_seconds":30,"online":true,"merchant_banned":false}}""")
+
+    private fun takeHeartbeatWithoutMain(server: MockWebServer): String? {
+        val request = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertEquals("/api/v1/device/heartbeat", request.path)
+        return request.getHeader("Authorization")
+    }
+
+    private fun awaitBackground(condition: () -> Boolean) {
+        repeat(1_000) {
+            if (condition()) return
+            Thread.sleep(5)
+        }
+        fail("Background condition did not become true")
     }
 
     private fun nextRequestPath(server: MockWebServer): String? {

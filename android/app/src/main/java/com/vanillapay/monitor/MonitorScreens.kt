@@ -168,7 +168,7 @@ internal fun SetupScreen(
         Panel {
             CheckRow("读取通知", "识别支付宝和微信的到账通知。必须开启。", checks.access, "去开启", openAccess)
             Rule()
-            CheckRow("允许发送通知", "通知栏常驻「正在监听」，点开回到 app。", checks.posting, "去开启", openPosting)
+            CheckRow("允许发送通知", "通知栏常驻「收款监控」，点开回到 app。", checks.posting, "去开启", openPosting)
             Rule()
             CheckRow("忽略电池优化", "避免系统在锁屏后停掉监听。", checks.battery, "去设置", openBattery)
             Rule()
@@ -203,20 +203,17 @@ private fun CheckRow(title: String, description: String, done: Boolean, action: 
 
 @Composable
 internal fun HomeScreen(
-    state: MonitorState, access: Boolean, channels: Set<Channel>, receipts: List<Receipt>,
-    reported: Int, pending: Int, now: Long, hide: () -> Unit, settings: () -> Unit, restoreAccess: () -> Unit,
+    state: MonitorState, connection: MonitorConnection, channels: Set<Channel>, receipts: List<Receipt>,
+    reported: Int, pending: Int, hide: () -> Unit, settings: () -> Unit, restoreAccess: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    val online = access && state.online
+    val access = connection.access
+    val confirmed = connection.connected && connection.heartbeat == HeartbeatHealth.CONFIRMED
     Screen(topBar = { HomeHeader(hide, settings) }) {
-        val status = when {
-            !access -> "已暂停"
-            online -> "在线 · 心跳 ${((now - (state.lastHeartbeat ?: now)) / 1000).coerceAtLeast(0)} 秒前"
-            else -> "离线"
-        }
         Panel(PaddingValues(20.dp), gap = 14, receipt = true) {
-            StatusLabel(status, if (online) palette.good else palette.wait, halo = online)
-            Headline(if (access) "正在监听到账" else "通知监听已暂停")
+            StatusLabel(connection.heartbeat.label, if (confirmed) palette.good else palette.wait, halo = confirmed)
+            Headline(connection.listenerLabel)
+            connection.confirmationLabel?.let { Caption(it) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Metric("今日上报", reported, Modifier.weight(1f), MaterialTheme.colorScheme.onSurface)
                 Metric("待上传", pending, Modifier.weight(1f),
@@ -230,13 +227,14 @@ internal fun HomeScreen(
                 if (index > 0) Rule()
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val enabled = channel in channels && access
+                    val enabled = channel in channels && connection.connected
                     ChannelIcon(channel, size = 28.dp, tone = ChannelTone.Brand, enabled = enabled)
                     Text(channel.display, Modifier.weight(1f))
                     val label = when {
                         channel !in channels -> "未安装"
-                        access -> "通知可读取"
-                        else -> "读取已暂停"
+                        !access -> "读取已暂停"
+                        connection.connected -> "通知可读取"
+                        else -> "等待读取"
                     }
                     StatusLabel(label, if (enabled) palette.good else palette.subtle)
                 }

@@ -12,13 +12,14 @@ import kotlinx.coroutines.selects.select
 import org.json.JSONException
 import java.io.File
 import java.io.IOException
-import java.net.SocketTimeoutException
+import java.io.InterruptedIOException
 import java.net.UnknownHostException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLException
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -28,10 +29,12 @@ internal const val DIAGNOSTIC_MAX_AGE_MS = 24 * 60 * 60 * 1_000L
 
 internal enum class DiagnosticEvent {
     SERVICE_CREATED, SERVICE_DESTROYED, SERVICE_STARTED, STICKY_RESTART,
-    PERMISSION_SKIPPED, PERMISSION_RESTORED, LISTENER_CONNECTED, LISTENER_DISCONNECTED,
+    SERVICE_START_DENIED, PERMISSION_SKIPPED, PERMISSION_RESTORED,
+    LISTENER_CREATED, LISTENER_CONNECTED, LISTENER_DISCONNECTED, LISTENER_DESTROYED,
+    LISTENER_REBIND_REQUESTED, LISTENER_REBIND_DENIED, LISTENER_POSTED, LISTENER_CAPTURE_FINISHED,
     HEARTBEAT_STARTED, HEARTBEAT_SUCCESS, HEARTBEAT_HTTP, HEARTBEAT_TIMEOUT,
     HEARTBEAT_DNS, HEARTBEAT_TLS, HEARTBEAT_IO, HEARTBEAT_RESPONSE_INVALID,
-    HEARTBEAT_CANCELLED, HEARTBEAT_OTHER,
+    HEARTBEAT_CANCELLED, HEARTBEAT_OTHER, MAIN_DISPATCH, HEARTBEAT_COMMIT_DELAY, HEARTBEAT_PERSIST_FAILED,
 }
 
 internal data class DiagnosticSnapshot(
@@ -43,12 +46,20 @@ internal data class DiagnosticSnapshot(
 
 // The file and export share this allowlist. A damaged or unrecognized line cannot be exported.
 private val diagnosticLine = Regex(
-    """(\S+) elapsed_ms=\d{1,19} event=([A-Z_]+)(?: (.*))?""",
+    """(\S+) elapsed_ms=\d{1,19} (?:uptime_ms=\d{1,19} )?event=([A-Z_]+)(?: (.*))?""",
 )
-private val scheduleFields = Regex("""schedule_delay_ms=\d{1,19}""")
-private val durationFields = Regex("""request_ms=\d{1,19}""")
-private val successFields = Regex("""request_ms=\d{1,19} online=(?:true|false) banned=(?:true|false)""")
-private val httpFields = Regex("""request_ms=\d{1,19} http_status=(?:[1-5]\d\d|0)""")
+private const val number = """\d{1,19}"""
+private const val request = "request_ms=$number"
+private const val attempt = "attempt=$number"
+private const val timingFields = "(?: $attempt enqueue_elapsed_ms=$number callback_elapsed_ms=$number)?"
+private val triggers = HeartbeatTrigger.entries.joinToString("|") { it.name }
+private val scheduleFields = Regex("schedule_delay_ms=$number(?: $attempt trigger=(?:$triggers))?")
+private val durationFields = Regex("$request$timingFields")
+private val successFields = Regex("$request online=(?:true|false) banned=(?:true|false)$timingFields")
+private val httpFields = Regex("$request$timingFields http_status=(?:[1-5][0-9][0-9]|0)")
+private val timedFields = Regex("$attempt delay_ms=$number")
+private val postedFields = Regex("sample=$number")
+private val capturedFields = Regex("sample=$number delay_ms=$number queued=(?:true|false)")
 
 private data class DiagnosticLine(val utc: Instant, val text: String) {
     // The validated format is ASCII, including the terminating newline.
@@ -67,6 +78,9 @@ private data class DiagnosticLine(val utc: Instant, val text: String) {
                 DiagnosticEvent.HEARTBEAT_TIMEOUT, DiagnosticEvent.HEARTBEAT_DNS, DiagnosticEvent.HEARTBEAT_TLS,
                 DiagnosticEvent.HEARTBEAT_IO, DiagnosticEvent.HEARTBEAT_RESPONSE_INVALID,
                 DiagnosticEvent.HEARTBEAT_CANCELLED, DiagnosticEvent.HEARTBEAT_OTHER -> durationFields.matches(fields)
+                DiagnosticEvent.MAIN_DISPATCH, DiagnosticEvent.HEARTBEAT_COMMIT_DELAY -> timedFields.matches(fields)
+                DiagnosticEvent.LISTENER_POSTED -> postedFields.matches(fields)
+                DiagnosticEvent.LISTENER_CAPTURE_FINISHED -> capturedFields.matches(fields)
                 else -> fields.isEmpty()
             }
             require(valid)
@@ -81,6 +95,7 @@ internal class MonitorDiagnostics(
     directory: () -> File,
     private val wallClock: () -> Long = System::currentTimeMillis,
     private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
+    private val uptimeClock: () -> Long = SystemClock::uptimeMillis,
 ) {
     private sealed interface Command {
         data class Record(val line: DiagnosticLine) : Command
@@ -90,6 +105,7 @@ internal class MonitorDiagnostics(
     }
 
     private val commands = Channel<Command>(capacity = 256)
+    private val sequence = AtomicLong()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -138,18 +154,30 @@ internal class MonitorDiagnostics(
 
     fun record(event: DiagnosticEvent) = enqueue(event)
 
-    fun heartbeatStarted(scheduleDelayMs: Long) =
-        enqueue(DiagnosticEvent.HEARTBEAT_STARTED, " schedule_delay_ms=${scheduleDelayMs.coerceAtLeast(0)}")
+    fun nextSequence() = sequence.incrementAndGet()
 
-    fun heartbeatSucceeded(requestMs: Long, result: Heartbeat) = enqueue(
+    fun timed(event: DiagnosticEvent, attempt: Long, delay: Long) =
+        enqueue(event, " attempt=$attempt delay_ms=${delay.coerceAtLeast(0)}")
+
+    fun listenerPosted(sample: Long) = enqueue(DiagnosticEvent.LISTENER_POSTED, " sample=$sample")
+
+    fun listenerCaptured(sample: Long, delay: Long, queued: Boolean) =
+        enqueue(DiagnosticEvent.LISTENER_CAPTURE_FINISHED, " sample=$sample delay_ms=${delay.coerceAtLeast(0)} queued=$queued")
+
+    fun heartbeatStarted(scheduleDelayMs: Long, timing: HeartbeatTiming?, trigger: HeartbeatTrigger) {
+        val details = timing?.let { " attempt=${it.attempt} trigger=${trigger.name}" }.orEmpty()
+        enqueue(DiagnosticEvent.HEARTBEAT_STARTED, " schedule_delay_ms=${scheduleDelayMs.coerceAtLeast(0)}$details")
+    }
+
+    fun heartbeatSucceeded(requestMs: Long, result: Heartbeat, timing: HeartbeatTiming? = null) = enqueue(
         DiagnosticEvent.HEARTBEAT_SUCCESS,
-        " request_ms=$requestMs online=${result.online} banned=${result.banned}",
+        " request_ms=$requestMs online=${result.online} banned=${result.banned}${timing?.fields().orEmpty()}",
     )
 
-    fun heartbeatFailed(requestMs: Long, failure: Exception) {
+    fun heartbeatFailed(requestMs: Long, failure: Exception, timing: HeartbeatTiming? = null) {
         val event = when (failure) {
             is ApiFailure -> DiagnosticEvent.HEARTBEAT_HTTP
-            is SocketTimeoutException -> DiagnosticEvent.HEARTBEAT_TIMEOUT
+            is InterruptedIOException -> DiagnosticEvent.HEARTBEAT_TIMEOUT
             is UnknownHostException -> DiagnosticEvent.HEARTBEAT_DNS
             is SSLException -> DiagnosticEvent.HEARTBEAT_TLS
             is IOException -> DiagnosticEvent.HEARTBEAT_IO
@@ -161,7 +189,7 @@ internal class MonitorDiagnostics(
         val status = (failure as? ApiFailure)?.status?.let {
             " http_status=${it.takeIf { code -> code in 100..599 } ?: 0}"
         }.orEmpty()
-        enqueue(event, " request_ms=$requestMs$status")
+        enqueue(event, " request_ms=$requestMs${timing?.fields().orEmpty()}$status")
     }
 
     suspend fun snapshot(): DiagnosticSnapshot? {
@@ -179,7 +207,8 @@ internal class MonitorDiagnostics(
     private fun enqueue(event: DiagnosticEvent, fields: String = "") {
         val utc = Instant.ofEpochMilli(wallClock())
         val elapsed = elapsedClock().coerceAtLeast(0)
-        commands.trySend(Command.Record(DiagnosticLine(utc, "$utc elapsed_ms=$elapsed event=${event.name}$fields")))
+        val uptime = uptimeClock().coerceAtLeast(0)
+        commands.trySend(Command.Record(DiagnosticLine(utc, "$utc elapsed_ms=$elapsed uptime_ms=$uptime event=${event.name}$fields")))
     }
 
     private fun retain(lines: List<DiagnosticLine>, next: DiagnosticLine?): List<DiagnosticLine> {
@@ -264,19 +293,31 @@ internal class MonitorDiagnostics(
     }
 }
 
+internal class HeartbeatTiming(val attempt: Long, private val clock: () -> Long) {
+    private var enqueueElapsed = 0L
+    @Volatile private var callbackElapsed = 0L
+
+    fun enqueuing() { enqueueElapsed = clock().coerceAtLeast(0) }
+    fun callback() { callbackElapsed = clock().coerceAtLeast(0) }
+
+    fun fields() = " attempt=$attempt enqueue_elapsed_ms=$enqueueElapsed callback_elapsed_ms=$callbackElapsed"
+}
+
 internal suspend fun MonitorDiagnostics.observeHeartbeat(
     scheduleDelayMs: Long,
     clock: () -> Long = SystemClock::elapsedRealtime,
+    timing: HeartbeatTiming? = null,
+    trigger: HeartbeatTrigger = HeartbeatTrigger.PERIODIC,
     request: suspend () -> Heartbeat,
 ): Heartbeat {
-    heartbeatStarted(scheduleDelayMs)
+    heartbeatStarted(scheduleDelayMs, timing, trigger)
     val start = clock()
     val result = try {
         request()
     } catch (failure: Exception) {
-        heartbeatFailed((clock() - start).coerceAtLeast(0), failure)
+        heartbeatFailed((clock() - start).coerceAtLeast(0), failure, timing)
         throw failure
     }
-    heartbeatSucceeded((clock() - start).coerceAtLeast(0), result)
+    heartbeatSucceeded((clock() - start).coerceAtLeast(0), result, timing)
     return result
 }
