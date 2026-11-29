@@ -25,14 +25,14 @@ class MonitorQueueTest {
 
     @Test fun alipayReceiptTitleEnqueuesScreenshotAmount() = runBlocking {
         withDatabase { db ->
-            val notice = alipayTitleNotice
+            val notice = alipayPointsNotice
             val dao = db.dao()
             assertTrue("截图中的支付宝收款通知应入队", captureAlipay(db, notice))
             assertEquals(1, dao.pending(session.deviceId).first())
             val next = dao.next(session.deviceId, 5_000)!!
             val payload = JSONObject(next.payload)
             assertEquals(QUEUED, next.status)
-            assertEquals(5000L, payload.getLong("amount_cents"))
+            assertEquals(1000L, payload.getLong("amount_cents"))
             assertEquals("alipay", payload.getString("channel"))
             assertEquals("${notice.title}\n${notice.body}", payload.getString("raw_text"))
             val eventId = payload.getString("event_id")
@@ -41,9 +41,12 @@ class MonitorQueueTest {
             assertNull(next.providerTradeNo)
             assertFalse(payload.has("provider_trade_no"))
 
+            val adRefresh = notice.copy(body = alipayTitleNotice.body)
+            assertNotNull(parseReceipt(adRefresh))
+            assertFalse(captureAlipay(db, adRefresh))
             assertFalse(captureAlipay(db, notice))
             val update = notice.copy(
-                postTime = 2_000, title = "[2条]你已成功收款50.0元(常客)", body = "[2条]${notice.body}",
+                postTime = 2_000, title = "[2条]你已成功收款10.0元(常客)", body = "[2条]${notice.body}",
             )
             assertFalse(captureAlipay(db, update))
             assertEquals(1, dao.pending(session.deviceId).first())
@@ -51,7 +54,9 @@ class MonitorQueueTest {
             val second = notice.copy(postTime = 3_000, notificationTime = 3_000)
             assertTrue(captureAlipay(db, second))
             assertEquals(2, dao.pending(session.deviceId).first())
-            assertTrue(captureAlipay(db, second.copy(key = "another-alipay-provider")))
+            val independent = second.copy(key = "another-alipay-provider")
+            assertTrue(captureAlipay(db, independent.copy(body = alipayTitleNotice.body)))
+            assertFalse(captureAlipay(db, independent))
             assertEquals(3, dao.pending(session.deviceId).first())
             assertEquals(3, dao.recent(session.deviceId).first().map { it.eventId }.toSet().size)
         }
@@ -78,7 +83,7 @@ class MonitorQueueTest {
     @Test fun alipayTitleWithoutStartedSessionAndUnrecognizedNoticeOnlySaveDiagnostics() = runBlocking {
         withDatabase { db ->
             val notice = alipayTitleNotice
-            val invalid = notice.copy(postTime = 2_000, body = "已转入余额")
+            val invalid = notice.copy(postTime = 2_000, body = "已转入余额中")
             assertFalse(db.capture(notice, parseReceipt(notice), "alipay", session.copy(started = false), 5_000))
             assertFalse(captureAlipay(db, invalid))
             val diagnostics = db.dao().diagnostics().first()

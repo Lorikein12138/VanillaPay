@@ -17,6 +17,40 @@ class ReceiptParserTest {
         assertNull(parsed.tradeNo)
     }
 
+    @Test fun alipayReceiptTitleAcceptsNewConfirmationCopy() {
+        val screenshot = alipayPointsNotice
+        val oldTitle = "你已成功收款10.00元(新顾客消费)"
+        val noNote = "你已成功收款10.00元"
+        val examples = listOf(
+            screenshot,
+            screenshot.copy(title = oldTitle),
+            screenshot.copy(body = alipayTitleNotice.body),
+            screenshot.copy(title = "你已成功收款10.00元\t\u00a0\u3000（新顾客消费）"),
+            screenshot.copy(title = noNote, body = "已转入余额"),
+            screenshot.copy(title = noNote, body = "已转入余额 查看详情"),
+            screenshot.copy(body = "已转入余额\n免费领取官方收钱码>>"),
+            screenshot.copy(body = "已转入余额 免费领取官方收钱码>> 活动"),
+            screenshot.copy(body = "已转入余额\r\n活动奖励20.00元 订单号：ABC"),
+            screenshot.copy(body = "已转入余额\t活动"),
+            screenshot.copy(body = "已转入余额\u00a0活动"),
+            screenshot.copy(body = "已转入余额\u3000活动"),
+        )
+        for (notice in examples) {
+            val parsed = parseReceipt(notice)
+            val message = "${notice.title} / ${notice.body}"
+            assertNotNull(message, parsed)
+            assertEquals(message, Channel.Alipay, parsed!!.channel)
+            assertEquals(message, 1000L, parsed.cents)
+            assertNull(message, parsed.tradeNo)
+            assertEquals(message, "alipay\nreceipt-title\n1000", parsed.fingerprint)
+        }
+    }
+
+    @Test fun alipayReceiptTitleRejectsUnicodeLineSeparatorInNote() {
+        val notice = alipayTitleNotice.copy(title = "你已成功收款10.00元（新\u2028顾客）")
+        assertNull(parseReceipt(notice))
+    }
+
     @Test fun alipayReceiptTitleFingerprintUsesCentsWithoutTreatingNotesAsTradeNumbers() {
         val original = parseReceipt(alipayTitleNotice)!!
         assertEquals("alipay\nreceipt-title\n5000", original.fingerprint)
@@ -51,8 +85,9 @@ class ReceiptParserTest {
             assertNull(title, parseReceipt(sample.copy(title = title)))
         }
         val bodies = listOf(
-            "", "已转入余额", "已转入余额 查看详情", "已转入余额免费领取官方收钱码>>",
-            "已转入余额\n免费领取官方收钱码>>", "已转入余额 免费领取官方收钱码>> 活动",
+            "", "已转入余额免费领取官方收钱码>>",
+            "前缀 已转入余额", "已转入余额中", "已转入余额退款10元",
+            "已转入余额 查看付款详情", "已转入余额\u2028活动", "已转入余额\u000b活动",
             "付款50.00元", "退款50.00元", "转出50.00元",
         )
         for (body in bodies) {
@@ -68,6 +103,7 @@ class ReceiptParserTest {
         val titles = listOf(
             "你已成功收款50.00", "你已成功收款50.00元（老顾客",
             "你已成功收款50.00元（老顾客)", "你已成功收款50.00元()",
+            "你已成功收款50.00元 20.00元", "你已成功收款50.00元\n（老顾客）",
             "你已成功收款50.00元（老\n顾客）", "你已成功收款50.00元（老顾客）尾随文字",
         )
         for (title in titles) {
@@ -135,4 +171,9 @@ class ReceiptParserTest {
 internal val alipayTitleNotice = PaymentNotice(
     "alipay-provider", Channel.Alipay.packageName, 1_000, 1_000,
     "你已成功收款50.00元（老顾客…）", "已转入余额 免费领取官方收钱码>>",
+)
+
+internal val alipayPointsNotice = alipayTitleNotice.copy(
+    title = "你已成功收款10.00元 (新顾客消费)",
+    body = "已转入余额 收钱1笔可赚200积分，去看看>>",
 )
