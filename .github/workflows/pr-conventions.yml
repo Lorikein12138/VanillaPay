@@ -1,7 +1,7 @@
-name: PR 规范检查
+name: Repository Policy
 
-# 只在向 master 提 PR 时运行，不监听 push，避免同一次推送触发两次。
-# edited 不按「标题是否变化」跳过：被跳过的 job 会被当作通过，可能盖掉之前的失败结果。
+# Run on PRs to master to avoid duplicate runs from branch pushes.
+# Check every edit because a skipped job may replace an earlier failure with a passing result.
 on:
   pull_request:
     branches: [master]
@@ -16,14 +16,14 @@ concurrency:
 
 jobs:
   pr-conventions:
-    name: pr-conventions
+    name: PR Conventions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: 检查分支名、PR 标题与 commit
+      - name: Check branch name, PR title, and commits
         env:
           BRANCH: ${{ github.head_ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -42,14 +42,14 @@ jobs:
           def check_title(label, title):
               m = TITLE_RE.match(title)
               if not m:
-                  errors.append(f"{label}不符合「类型(范围): 中文描述」：{title}")
+                  errors.append(f"{label} must match 'type(scope): Chinese description': {title}")
               elif not HAN_RE.search(m.group(2)):
-                  errors.append(f"{label}的描述里没有中文：{title}")
+                  errors.append(f"{label} must include Chinese characters in its description: {title}")
 
           branch = os.environ["BRANCH"]
           if not BRANCH_RE.match(branch):
-              errors.append(f"分支名不符合「类型/小写描述」：{branch}")
-          check_title("PR 标题", os.environ["PR_TITLE"])
+              errors.append(f"Branch name must match 'type/lowercase-description': {branch}")
+          check_title("PR title", os.environ["PR_TITLE"])
 
           log = subprocess.run(
               ["git", "log", "--format=%h%x00%s%x00%b%x1e",
@@ -58,12 +58,12 @@ jobs:
           ).stdout
           for entry in filter(None, (e.strip("\n") for e in log.split("\x1e"))):
               sha, subject, body = entry.split("\x00")
-              check_title(f"commit {sha} 的标题", subject)
+              check_title(f"Commit {sha} title", subject)
               if body.strip():
-                  errors.append(f"commit {sha} 只能写标题，不能有正文")
+                  errors.append(f"Commit {sha} must have a title and no body")
 
           for e in errors:
               print(f"::error::{e}")
           if errors:
               sys.exit(1)
-          print("分支名、PR 标题和所有 commit 均符合规范")
+          print("Branch name, PR title, and all commits follow the conventions")

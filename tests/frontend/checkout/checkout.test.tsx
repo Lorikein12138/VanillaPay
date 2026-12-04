@@ -176,7 +176,7 @@ describe('public checkout', () => {
     const mounted = mount(); await tick(100); mounted.unmount(); await tick(4000)
     expect(returnToMerchant).not.toHaveBeenCalled()
   })
-  it('同一订单的签名地址刷新后仍只能返回一次', async () => {
+  it('returns to the merchant only once when the signed URL changes for the same order', async () => {
     vi.useFakeTimers()
     server.use(http.post(path + '/channel', async () => {
       await delay(5000); return success(locked())
