@@ -121,9 +121,9 @@ class DiagnosticLogFilesTest {
             val after = snapshotBytes()
             assertFalse(before.contentEquals(after))
 
+            assertNull(actions.message)
             result(recreated, launched, document)
-            assertTrue(actions.busy)
-            waitFor { !actions.busy }
+            waitFor { !actions.busy && actions.message != null }
             assertTrue(stream.closed)
             assertArrayEquals(after, stream.toByteArray())
             assertEquals("已导出日志文件。", actions.message)
