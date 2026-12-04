@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   backend:
+    name: Backend Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -41,16 +42,20 @@ jobs:
           go-version: '1.27.3'
           cache: true
           cache-dependency-path: go.sum
-      - run: go vet ./...
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - name: Run Go vet
+        run: go vet ./...
+      - name: Run Go lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.14.0
           args: ./...
       # NewDatabase isolates schemas; five consecutive local shuffled runs passed.
       # Shuffle test order and disable result caching on every PostgreSQL-backed run.
-      - run: go test -count=1 -shuffle=on ./...
+      - name: Run backend tests
+        run: go test -count=1 -shuffle=on ./...
 
   frontend:
+    name: Frontend Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -69,12 +74,17 @@ jobs:
         run: |
           npm --prefix web run api:generate
           git diff --exit-code -- web/src/api/schema.d.ts
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Run frontend lint
+        run: npm run lint
+      - name: Check frontend types
+        run: npm run typecheck
+      - name: Run frontend tests
+        run: npm test
+      - name: Build frontend
+        run: npm run build
 
   e2e:
+    name: End-to-End Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -157,7 +167,8 @@ jobs:
           done
           echo 'Backend readiness timed out'
           exit 1
-      - run: npm run e2e
+      - name: Run Playwright tests
+        run: npm run e2e
         working-directory: web
       - name: Stop backend
         if: always()
@@ -168,6 +179,7 @@ jobs:
           fi
 
   android:
+    name: Android Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -201,8 +213,10 @@ jobs:
           test -f "$sdk/platforms/android-37.0/android.jar" || { echo 'Android SDK platform 37.0 is required'; exit 1; }
           test -x "$sdk/build-tools/36.0.0/aapt2" || { echo 'Android SDK build-tools 36.0.0 are required'; exit 1; }
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-      - run: ./gradlew lint testDebugUnitTest assembleDebug
-      - run: ./gradlew testDebugUnitTest -PmonitorScreenshots --tests '*MonitorScreenshotTest' --tests '*ConnectionDiagnosticsScreenshotTest'
+      - name: Run Android lint and unit tests and build the debug APK
+        run: ./gradlew lint testDebugUnitTest assembleDebug
+      - name: Run Android screenshot tests
+        run: ./gradlew testDebugUnitTest -PmonitorScreenshots --tests '*MonitorScreenshotTest' --tests '*ConnectionDiagnosticsScreenshotTest'
       - name: Check screenshot outputs
         shell: bash
         run: |
@@ -215,6 +229,7 @@ jobs:
   # throwaway key, the image built from it exactly as release.yml does (not pushed),
   # then the image migrates a fresh database and serves the app and the download.
   image:
+    name: Docker Smoke Test
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:

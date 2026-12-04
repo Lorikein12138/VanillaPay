@@ -2,6 +2,7 @@ package com.vanillapay.monitor
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -121,9 +123,9 @@ class DiagnosticLogFilesTest {
             val after = snapshotBytes()
             assertFalse(before.contentEquals(after))
 
+            assertNull(actions.message)
             result(recreated, launched, document)
-            assertTrue(actions.busy)
-            waitFor { !actions.busy }
+            waitFor { !actions.busy && actions.message != null }
             assertTrue(stream.closed)
             assertArrayEquals(after, stream.toByteArray())
             assertEquals("已导出日志文件。", actions.message)
@@ -249,12 +251,26 @@ class DiagnosticLogFilesTest {
 
     @Test fun cancellationAfterIoDiscardsThePendingShareWithoutOpeningChooser() {
         val previous = shareFixture("previous", System.currentTimeMillis())
+        val diagnosticDirectory = File(app.noBackupFilesDir, "share-cancellation")
+        assertTrue(diagnosticDirectory.mkdirs())
+        val snapshotPrepared = CountDownLatch(1)
         val allowSnapshot = CountDownLatch(1)
         val diagnostics = MonitorDiagnostics(app.scope, directory = {
-            check(allowSnapshot.await(5, TimeUnit.SECONDS)) { "Snapshot gate timed out" }
-            app.noBackupFilesDir
+            if (snapshotPrepared.count == 0L) {
+                check(allowSnapshot.await(5, TimeUnit.SECONDS)) { "Timed out releasing the share snapshot" }
+            }
+            diagnosticDirectory
         })
-        val shareActions = DiagnosticLogActions(diagnostics, files, app.scope)
+        val shareIoStarted = CountDownLatch(1)
+        val allowShareIo = CountDownLatch(1)
+        val gatedContext = object : ContextWrapper(app) {
+            override fun getCacheDir(): File {
+                shareIoStarted.countDown()
+                check(allowShareIo.await(5, TimeUnit.SECONDS)) { "Timed out releasing the share file IO" }
+                return super.getCacheDir()
+            }
+        }
+        val shareActions = DiagnosticLogActions(diagnostics, DiagnosticLogFiles(gatedContext), app.scope)
         val queue = LinkedBlockingQueue<Runnable>()
         val scope = CoroutineScope(SupervisorJob() + object : CoroutineDispatcher() {
             override fun dispatch(context: CoroutineContext, block: Runnable) { queue.add(block) }
@@ -262,26 +278,41 @@ class DiagnosticLogFilesTest {
         fun continuation(stage: String) = requireNotNull(queue.poll(5, TimeUnit.SECONDS)) { "Timed out waiting for $stage" }
         try {
             diagnostics.record(DiagnosticEvent.SERVICE_STARTED)
+            val snapshot = runBlocking {
+                withTimeout(5_000) {
+                    requireNotNull(diagnostics.snapshot()) { "Could not read the prepared diagnostic snapshot" }
+                }
+            }
+            assertFalse("Could not persist the diagnostic snapshot", snapshot.writeFailed)
+            assertTrue("The diagnostic snapshot is empty", snapshot.text.isNotEmpty())
+            snapshotPrepared.countDown()
             var presented = false
             shareActions.share(scope) { presented = true }
-            // The store was gated until share suspended on its snapshot. Resume each phase in order.
+            // Each gate keeps the operation suspended until its caller can observe the queued continuation.
             allowSnapshot.countDown()
-            continuation("snapshot").run()
-            val resumeAfterIo = continuation("share IO")
+            continuation("the snapshot continuation").run()
+            assertTrue("Share file IO did not start", shareIoStarted.await(5, TimeUnit.SECONDS))
+            allowShareIo.countDown()
+            val resumeAfterIo = continuation("the share file IO continuation")
             val cached = cache.listFiles()!!.toSet()
             assertTrue(previous in cached)
+            assertEquals("Expected one pending share file after IO", 1, (cached - previous).size)
             val pending = (cached - previous).single()
-            assertTrue(pending.length() > 0)
+            assertEquals(snapshot.text, pending.readText())
             assertFalse(presented)
             assertTrue(shareActions.busy)
             scope.cancel()
             resumeAfterIo.run()
-            continuation("share cleanup").run()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (shareActions.busy && System.nanoTime() < deadline) {
+                queue.poll(25, TimeUnit.MILLISECONDS)?.run()
+            }
             assertFalse(presented)
-            assertFalse(shareActions.busy)
+            assertFalse("Timed out waiting for share cleanup", shareActions.busy)
             assertEquals(listOf(previous), cache.listFiles()!!.toList())
         } finally {
             allowSnapshot.countDown()
+            allowShareIo.countDown()
             scope.cancel()
         }
     }
