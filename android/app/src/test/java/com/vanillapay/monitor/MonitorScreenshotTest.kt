@@ -80,7 +80,7 @@ class MonitorScreenshotTest {
                             preview = {},
                         )
                         "receipt-error" -> HomeScreen(MonitorState(true, session),
-                            connection.copy(heartbeat = HeartbeatHealth.EXPIRED),
+                            connection.copy(connected = false, heartbeat = HeartbeatHealth.WAITING),
                             setOf(Channel.Alipay, Channel.WeChat), listOf(receipts.last(),
                                 receipts.last().copy(eventId = "5", cents = 1_000_000_000, detail = "VALIDATION_ERROR")),
                             18, 0, {}, {}, {})

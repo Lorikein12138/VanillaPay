@@ -19,6 +19,8 @@ internal fun ConnectionDiagnosticsRoute(
     connection: MonitorConnection,
     busy: Boolean,
     message: String?,
+    listenerSettingsPage: ListenerSettingsPage?,
+    openAccess: () -> Unit,
     back: () -> Unit,
     export: () -> Unit,
     share: () -> Unit,
@@ -37,10 +39,11 @@ internal fun ConnectionDiagnosticsRoute(
         }
     }
 
-    ConnectionDiagnosticsScreen(monitoring, connection, snapshot, loading, busy, message, back,
+    ConnectionDiagnosticsScreen(monitoring, connection, snapshot, loading, busy, message, back, openAccess,
         export = export,
         share = share,
         clear = { confirmClear = true },
+        listenerSettingsPage = listenerSettingsPage,
     )
 
     if (confirmClear) {
@@ -67,9 +70,11 @@ internal fun ConnectionDiagnosticsScreen(
     busy: Boolean,
     message: String?,
     back: () -> Unit,
+    openAccess: () -> Unit,
     export: () -> Unit,
     share: () -> Unit,
     clear: () -> Unit,
+    listenerSettingsPage: ListenerSettingsPage? = null,
 ) {
     val hasLogs = (snapshot?.count ?: 0) > 0
     val enabled = !snapshot?.text.isNullOrEmpty() && !busy
@@ -82,6 +87,7 @@ internal fun ConnectionDiagnosticsScreen(
                 Caption(connection.heartbeat.label)
                 connection.confirmationLabel?.let { Caption(it) }
             }
+            ListenerRecovery(monitoring, connection, listenerSettingsPage, openAccess)
             when {
                 loading -> Caption("正在读取诊断日志…")
                 snapshot == null -> Caption("无法读取诊断日志。可尝试清除后重新记录。")

@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
     private var reopen by mutableIntStateOf(0)
     private var scanResult by mutableStateOf<String?>(null)
     private var diagnosticDocumentPending by mutableStateOf(false)
+    private var listenerSettingsPage by mutableStateOf<ListenerSettingsPage?>(null)
+    private var listenerSettingsPending = false
     private val scanner = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) scanResult = result.data?.getStringExtra(ScannerActivity.RESULT_QR)
     }
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        listenerSettingsPending = false
         refresh++
         elapsed = SystemClock.elapsedRealtime()
         app.listener.refresh()
@@ -105,8 +108,11 @@ class MainActivity : ComponentActivity() {
 
     private fun open(intent: Intent): Boolean = runCatching { startActivity(intent) }.isSuccess
 
-    private fun openAccess() {
-        if (!open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) open(appDetails())
+    internal fun openAccess() {
+        if (listenerSettingsPending) return
+        val page = launchListenerSettings(this, ::startActivity)
+        listenerSettingsPage = page
+        listenerSettingsPending = page != ListenerSettingsPage.UNAVAILABLE
     }
 
     private fun openPosting() {
@@ -215,6 +221,9 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(session?.deviceId, session?.started) {
             if (session == null && screen == "settings") screen = "home"
         }
+        LaunchedEffect(access, connection.connected) {
+            listenerSettingsPage = null
+        }
         LaunchedEffect(scanResult) {
             val raw = scanResult ?: return@LaunchedEffect
             scanResult = null
@@ -239,6 +248,8 @@ class MainActivity : ComponentActivity() {
                 app.connectionDiagnostics, session?.started == true, connection,
                 busy = diagnosticDocumentPending || app.diagnosticLogActions.busy,
                 message = app.diagnosticLogActions.message,
+                listenerSettingsPage = listenerSettingsPage,
+                openAccess = ::openAccess,
                 back = { screen = diagnosticDestination() },
                 export = ::exportDiagnosticLogs,
                 share = {
@@ -251,7 +262,8 @@ class MainActivity : ComponentActivity() {
             screen == "diagnostics" -> {
                 val entries by remember { dao.diagnostics() }.collectAsState(emptyList())
                 LaunchedEffect(Unit) { app.prune() }
-                DiagnosticsScreen(access, entries, { screen = diagnosticDestination() }, ::openAccess) { copy("通知原文", it) }
+                DiagnosticsScreen(access, entries, { screen = diagnosticDestination() }, ::openAccess,
+                    copy = { copy("通知原文", it) }, listenerSettingsPage = listenerSettingsPage)
             }
             session == null -> BindScreen(
                 code, name, base, busy, error, { code = it }, { name = it }, { base = it }, ::scan,
@@ -277,6 +289,7 @@ class MainActivity : ComponentActivity() {
                 SetupChecks(access, posting, battery, startup, sources), ::openAccess, ::openPosting,
                 ::openBattery, { dialog = "startup" }, { sources = true },
                 start = { execute { app.startMonitoring(); finishAndRemoveTask() } }, busy = busy, error = error,
+                listenerSettingsPage = listenerSettingsPage,
             )
             screen == "settings" -> SettingsScreen(
                 session, { screen = "home"; message = null },
@@ -313,7 +326,8 @@ class MainActivity : ComponentActivity() {
                 val pending by remember(id) { dao.pending(id) }.collectAsState(0)
                 val reported by remember(id, today) { dao.reported(id, today) }.collectAsState(0)
                 HomeScreen(state, connection, channels, receipts, reported, pending, ::finishAndRemoveTask,
-                    settings = { error = null; screen = "settings" }, restoreAccess = ::openAccess)
+                    settings = { error = null; screen = "settings" }, restoreAccess = ::openAccess,
+                    listenerSettingsPage = listenerSettingsPage)
             }
         }
         when (dialog) {

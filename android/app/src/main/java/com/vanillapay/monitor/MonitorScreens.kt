@@ -159,7 +159,7 @@ internal fun UnbindDialog(local: Boolean, busy: Boolean, onDismiss: () -> Unit, 
 internal fun SetupScreen(
     checks: SetupChecks, openAccess: () -> Unit, openPosting: () -> Unit, openBattery: () -> Unit,
     openStartup: () -> Unit, confirmSources: () -> Unit, start: () -> Unit,
-    busy: Boolean = false, error: String? = null,
+    busy: Boolean = false, error: String? = null, listenerSettingsPage: ListenerSettingsPage? = null,
 ) {
     Screen {
         Caption("第 2 步，共 2 步")
@@ -167,6 +167,7 @@ internal fun SetupScreen(
         Paragraph("这些设置决定手机锁屏后还能不能收到到账通知。建议用一台常年插电的备用机。")
         Panel {
             CheckRow("读取通知", "识别支付宝和微信的到账通知。必须开启。", checks.access, "去开启", openAccess)
+            if (!checks.access && listenerSettingsPage.requiresManualSearch()) ListenerSettingsSearchHint(listenerSettingsPage)
             Rule()
             CheckRow("允许发送通知", "通知栏常驻「收款监控」，点开回到 app。", checks.posting, "去开启", openPosting)
             Rule()
@@ -205,6 +206,7 @@ private fun CheckRow(title: String, description: String, done: Boolean, action: 
 internal fun HomeScreen(
     state: MonitorState, connection: MonitorConnection, channels: Set<Channel>, receipts: List<Receipt>,
     reported: Int, pending: Int, hide: () -> Unit, settings: () -> Unit, restoreAccess: () -> Unit,
+    listenerSettingsPage: ListenerSettingsPage? = null,
 ) {
     val palette = LocalPalette.current
     val access = connection.access
@@ -219,7 +221,7 @@ internal fun HomeScreen(
                 Metric("待上传", pending, Modifier.weight(1f),
                     pendingUploadColor(pending, palette.accent, MaterialTheme.colorScheme.onSurface))
             }
-            if (!access) TextAction("重新开启通知读取权限", restoreAccess)
+            ListenerRecovery(state.session?.started == true, connection, listenerSettingsPage, restoreAccess)
         }
         if (state.banned) Callout("商户已被暂停收款，到账仍会上报留档，但不会自动匹配订单")
         Panel(PaddingValues(horizontal = 16.dp, vertical = 6.dp), gap = 0) {
@@ -254,6 +256,30 @@ internal fun HomeScreen(
             }
         }
     }
+}
+
+@Composable
+internal fun ListenerRecovery(
+    monitoring: Boolean, connection: MonitorConnection, listenerSettingsPage: ListenerSettingsPage?, openAccess: () -> Unit,
+) {
+    if (!monitoring || connection.connected) return
+
+    Column {
+        Caption(if (connection.access) "在系统设置中关闭再开启 VanillaPay Monitor 的通知读取权限，然后返回查看监听状态。"
+            else "在系统设置中开启 VanillaPay Monitor 的通知读取权限，然后返回查看监听状态。")
+        TextAction(if (connection.access) "恢复通知监听" else "重新开启通知读取权限", openAccess)
+        ListenerSettingsSearchHint(listenerSettingsPage)
+    }
+}
+
+private fun ListenerSettingsPage?.requiresManualSearch() =
+    this == ListenerSettingsPage.SYSTEM || this == ListenerSettingsPage.UNAVAILABLE
+
+@Composable
+private fun ListenerSettingsSearchHint(page: ListenerSettingsPage?) {
+    val search = "搜索「通知读取权限」或「通知访问权限」，找到 VanillaPay Monitor。"
+    Caption(if (page == ListenerSettingsPage.UNAVAILABLE) "无法打开系统设置。请手动打开系统设置，$search"
+        else "若未看到权限开关，请在系统设置中$search")
 }
 
 @Composable
@@ -399,12 +425,14 @@ private fun SettingsRow(label: String, value: String? = null, monospace: Boolean
 @Composable
 internal fun DiagnosticsScreen(
     access: Boolean, entries: List<Diagnostic>, back: () -> Unit, enable: () -> Unit, copy: (String) -> Unit,
+    listenerSettingsPage: ListenerSettingsPage? = null,
 ) {
     Screen(topBar = { BackHeader("通知识别测试", back) }) {
         Paragraph("显示本机最近 50 条相关通知及识别结果，仅保留 7 天。这些测试记录只存本机。")
         if (!access) {
             Callout("请先开启通知读取权限，再让收款 app 发一条到账通知。")
             TextAction("去开启通知读取", enable)
+            if (listenerSettingsPage.requiresManualSearch()) ListenerSettingsSearchHint(listenerSettingsPage)
         }
         if (entries.isEmpty()) Panel { Caption("暂无可测试的通知") }
         entries.forEach { entry ->
