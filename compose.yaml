@@ -1,7 +1,8 @@
 name: vanillapay
 
+# 发布：在已验收的 master 当前提交上推送递增的 vX.Y.Z 标签。确认 Release 发布的 latest 摘要后再更新。
 # 更新：docker compose pull app，然后 docker compose up -d --force-recreate app。
-# 回滚：将 latest 改为 sha-xxxxxxx 后按更新步骤操作。迁移只前进，跨迁移回滚须恢复对应数据库备份。
+# 回滚：按部署记录选用对应的镜像摘要。迁移只前进，跨迁移回滚须恢复对应数据库备份。
 # 宿主机 nginx 反代至 http://127.0.0.1:18080，覆盖 X-Real-IP（$remote_addr），
 # 追加 X-Forwarded-For（$proxy_add_x_forwarded_for），并设置 X-Forwarded-Proto（$scheme）。
 # 宿主机负责定时备份 PostgreSQL 和 /data/docker/vanillapay/data。

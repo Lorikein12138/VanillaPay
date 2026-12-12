@@ -1,17 +1,8 @@
 name: Release
 
 on:
-  pull_request:
-    branches: [master]
-    types: [closed]
-  # Tag creation publishes the version alias without a branch push workflow.
-  create:
-  workflow_dispatch:
-    inputs:
-      ref:
-        description: 'master, a merged commit SHA, or a vX.Y.Z tag'
-        type: string
-        default: master
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -19,14 +10,7 @@ permissions:
 jobs:
   release:
     name: Publish Release Images
-    if: >-
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.merged == true &&
-       github.event.pull_request.base.ref == 'master' &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
-      (github.event_name == 'create' && github.event.ref_type == 'tag' &&
-       startsWith(github.ref, 'refs/tags/v'))
+    if: github.event.created == true && github.event.deleted == false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
@@ -39,35 +23,22 @@ jobs:
     steps:
       - name: Validate release ref
         id: ref
-        env:
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-          REQUESTED_REF: ${{ inputs.ref }}
+        shell: bash
         run: |
-          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
-            [[ $MERGE_SHA =~ ^[a-f0-9]{40}$ ]]
-            echo "checkout=$MERGE_SHA" >> "$GITHUB_OUTPUT"
-          else
-            if [[ $GITHUB_EVENT_NAME == create ]]; then
-              ref=${GITHUB_REF#refs/tags/}
-            else
-              ref=${REQUESTED_REF:-master}
-            fi
-            if [[ $ref == master ]]; then
-              echo 'checkout=refs/heads/master' >> "$GITHUB_OUTPUT"
-            elif [[ $ref =~ ^[a-f0-9]{40}$ ]]; then
-              echo "checkout=$ref" >> "$GITHUB_OUTPUT"
-            elif [[ $ref =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "checkout=refs/tags/$ref" >> "$GITHUB_OUTPUT"
-              echo "version_tag=${ref#v}" >> "$GITHUB_OUTPUT"
-            else
-              echo 'Expected master, a full commit SHA or a vX.Y.Z tag' >&2
-              exit 1
-            fi
+          if [[ ! $GITHUB_REF =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Expected a vX.Y.Z release tag' >&2
+            exit 1
           fi
+          version=${GITHUB_REF#refs/tags/}
+          if (( ${#version} > 128 )); then
+            echo 'Release tag exceeds the Docker tag length limit' >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.ref.outputs.checkout }}
+          ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -75,9 +46,12 @@ jobs:
         id: source
         env:
           DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+        shell: bash
         run: |
           sha=$(git rev-parse HEAD)
-          if [[ $GITHUB_EVENT_NAME == create && $sha != "$(git rev-parse --verify "$GITHUB_SHA^{commit}")" ]]; then
+          tag_sha=$(git rev-parse --verify "$GITHUB_REF^{commit}")
+          event_sha=$(git rev-parse --verify "$GITHUB_SHA^{commit}")
+          if [[ $sha != "$tag_sha" || $sha != "$event_sha" ]]; then
             echo 'The version tag no longer points to the triggering commit' >&2
             exit 1
           fi
@@ -95,12 +69,78 @@ jobs:
             echo "ghcr=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/vanillapay"
           } >> "$GITHUB_OUTPUT"
 
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check existing version tags
+        id: registry
+        env:
+          HUB_IMAGE: ${{ steps.source.outputs.hub }}
+          GHCR_IMAGE: ${{ steps.source.outputs.ghcr }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+          VERSION: ${{ steps.ref.outputs.version }}
+        shell: bash
+        run: |
+          find_digest() {
+            local ref=$1 result
+            if result=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$ref" 2>&1); then
+              if [[ ! $result =~ ^sha256:[a-f0-9]{64}$ ]]; then
+                echo "Expected a SHA-256 digest for $ref" >&2
+                return 1
+              fi
+              printf '%s' "$result"
+            elif [[ $result != "ERROR: $ref: not found" ]]; then
+              printf '%s\n' "$result" >&2
+              return 1
+            fi
+          }
+
+          ghcr_digest=$(find_digest "$GHCR_IMAGE:$VERSION")
+          hub_digest=$(find_digest "$HUB_IMAGE:$VERSION")
+          if [[ -n $ghcr_digest && -n $hub_digest && $ghcr_digest != "$hub_digest" ]]; then
+            echo 'Release version tags point to different images' >&2
+            exit 1
+          fi
+
+          # A partial release may be resumed from its existing image, without rebuilding it.
+          digest=${ghcr_digest:-$hub_digest}
+          if [[ -n $digest ]]; then
+            source_image=$GHCR_IMAGE
+            if [[ -z $ghcr_digest ]]; then
+              source_image=$HUB_IMAGE
+            fi
+            labels=$(docker buildx imagetools inspect --format '{{json .Image.Config.Labels}}' "$source_image@$digest")
+            if ! jq -e --arg version "$VERSION" --arg sha "$RELEASE_SHA" \
+              '.["org.opencontainers.image.version"] == $version and .["org.opencontainers.image.revision"] == $sha' \
+              <<< "$labels" > /dev/null; then
+              echo 'Existing release image has a different version or revision' >&2
+              exit 1
+            fi
+          fi
+          {
+            echo "ghcr_digest=$ghcr_digest"
+            echo "hub_digest=$hub_digest"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        if: steps.registry.outputs.digest == ''
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Build and verify signed APK
+        if: steps.registry.outputs.digest == ''
         id: apk
         working-directory: android
         env:
@@ -110,7 +150,6 @@ jobs:
           VANILLAPAY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL || 'https://pay.lorikein.com' }}
           CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
-          VERSION_TAG: ${{ steps.ref.outputs.version_tag }}
         shell: bash
         run: |
           sdk=${ANDROID_HOME:-/usr/local/lib/android/sdk}
@@ -159,66 +198,77 @@ jobs:
           fi
 
           context="$RUNNER_TEMP/vanillapay-release"
-          version=$(bash ../scripts/release-context.sh "$apk" "$context")
-          if [[ -n $VERSION_TAG && $VERSION_TAG != "$version" ]]; then
-            echo 'The version tag must match the APK versionName' >&2
-            exit 1
-          fi
+          bash ../scripts/release-context.sh "$apk" "$context"
           {
-            echo "version=$version"
             echo "context=$context"
             echo "path=$context/downloads/${apk##*/}"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.registry.outputs.digest == ''
         with:
           name: vanillapay-monitor
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and publish release image
+      - name: Build and publish release images
         env:
           HUB_IMAGE: ${{ steps.source.outputs.hub }}
           GHCR_IMAGE: ${{ steps.source.outputs.ghcr }}
           RELEASE_SHA: ${{ steps.source.outputs.sha }}
-          APK_VERSION: ${{ steps.apk.outputs.version }}
           DOWNLOAD_CONTEXT: ${{ steps.apk.outputs.context }}
-          VERSION_TAG: ${{ steps.ref.outputs.version_tag }}
+          VERSION: ${{ steps.ref.outputs.version }}
+          EXISTING_DIGEST: ${{ steps.registry.outputs.digest }}
+          GHCR_DIGEST: ${{ steps.registry.outputs.ghcr_digest }}
+          HUB_DIGEST: ${{ steps.registry.outputs.hub_digest }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          sha_tag="sha-${RELEASE_SHA:0:7}"
-          metadata="$RUNNER_TEMP/vanillapay-image.json"
-          tags=(--tag "$HUB_IMAGE:$sha_tag" --tag "$GHCR_IMAGE:$sha_tag")
-          if [[ -n $VERSION_TAG ]]; then
-            tags+=(--tag "$HUB_IMAGE:$VERSION_TAG" --tag "$GHCR_IMAGE:$VERSION_TAG")
-          fi
-          docker buildx build --platform linux/amd64 \
-            --build-context "monitor-downloads=$DOWNLOAD_CONTEXT" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$RELEASE_SHA" \
-            --label "org.opencontainers.image.version=$APK_VERSION" \
-            --provenance=mode=min --sbom=true --push --metadata-file "$metadata" "${tags[@]}" .
-
-          # A delayed run or manual rebuild of a historical ref must not roll back latest.
-          master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
-          if [[ $master == "$RELEASE_SHA" ]]; then
+          digest=$EXISTING_DIGEST
+          if [[ -z $digest ]]; then
+            metadata="$RUNNER_TEMP/vanillapay-image.json"
+            docker buildx build --platform linux/amd64 \
+              --build-context "monitor-downloads=$DOWNLOAD_CONTEXT" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$RELEASE_SHA" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --provenance=mode=min --sbom=true --push --metadata-file "$metadata" \
+              --tag "$GHCR_IMAGE:$VERSION" .
             digest=$(jq -er '."containerimage.digest"' "$metadata")
-            for image in "$HUB_IMAGE" "$GHCR_IMAGE"; do
-              docker buildx imagetools create --tag "$image:latest" "$image@$digest"
-            done
+            GHCR_DIGEST=$digest
           fi
+          if [[ -z $HUB_DIGEST ]]; then
+            docker buildx imagetools create --prefer-index=false --tag "$HUB_IMAGE:$VERSION" "$GHCR_IMAGE@$digest"
+          elif [[ -z $GHCR_DIGEST ]]; then
+            docker buildx imagetools create --prefer-index=false --tag "$GHCR_IMAGE:$VERSION" "$HUB_IMAGE@$digest"
+          fi
+          for image in "$HUB_IMAGE" "$GHCR_IMAGE"; do
+            actual=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:$VERSION")
+            if [[ $actual != "$digest" ]]; then
+              echo "Release version digest mismatch for $image" >&2
+              exit 1
+            fi
+          done
+
+          # Only the highest formal release at the current master tip may update latest.
+          master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+          if [[ $master != "$RELEASE_SHA" ]]; then
+            exit 0
+          fi
+          highest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq "
+            .[] | select(.commit.sha == \"$RELEASE_SHA\") | .name |
+            select(test(\"^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$\") and length <= 128)
+          " | LC_ALL=C sort -V | tail -n 1)
+          if [[ -z $highest ]]; then
+            echo 'No formal release tag points to the current master commit' >&2
+            exit 1
+          fi
+          if [[ $VERSION != "$highest" ]]; then
+            echo "Skipping latest for $VERSION because $highest is newer at the current master commit"
+            exit 0
+          fi
+          for image in "$HUB_IMAGE" "$GHCR_IMAGE"; do
+            docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image@$digest"
+          done
