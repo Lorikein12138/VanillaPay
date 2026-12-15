@@ -18,7 +18,62 @@ import (
 	"github.com/pressly/goose/v3/database"
 	dbmigrate "vanillapay/internal/db/migrate"
 	"vanillapay/internal/db/migrations"
+	"vanillapay/tests/backend/testsupport"
 )
+
+func TestDB_ReadinessRequiresEveryEmbeddedMigration(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	app := db.NewApplication(t)
+	ctx := t.Context()
+	if err := app.Services.Jobs.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := app.Services.Jobs.Stop(stopCtx); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := app.Ready(ctx); err != nil {
+		t.Fatalf("fully migrated schema: %v", err)
+	}
+	var latest int64
+	if err := db.Pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&latest); err != nil {
+		t.Fatal(err)
+	}
+	var previous int64
+	if err := db.Pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied AND version_id < $1`, latest).Scan(&previous); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE goose_db_version SET is_applied=false WHERE version_id=$1`, previous); err != nil {
+		t.Fatal(err)
+	}
+	if app.Ready(ctx) == nil {
+		t.Error("ready with an earlier embedded migration missing despite the latest being present")
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE goose_db_version SET is_applied=true WHERE version_id=$1`, previous); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE goose_db_version SET is_applied=false WHERE version_id=$1`, latest); err != nil {
+		t.Fatal(err)
+	}
+	if app.Ready(ctx) == nil {
+		t.Error("ready with the latest migration missing")
+	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO goose_db_version(version_id,is_applied) VALUES ($1,true)`, latest+1); err != nil {
+		t.Fatal(err)
+	}
+	if app.Ready(ctx) == nil {
+		t.Error("a newer migration hid a missing intermediate migration")
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE goose_db_version SET is_applied=true WHERE version_id=$1`, latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Ready(ctx); err != nil {
+		t.Fatalf("complete schema with an additional migration: %v", err)
+	}
+}
 
 func TestDB_FoundationMigrationsAreRepeatableInAnIsolatedSchema(t *testing.T) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")

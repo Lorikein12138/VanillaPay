@@ -52,7 +52,10 @@ func (s *Service) Ingest(ctx context.Context, device DeviceIdentity, req Receipt
 		}
 		var tokenHash []byte
 		if err := tx.QueryRow(ctx, `SELECT token_hash FROM devices WHERE id=$1 AND merchant_id=$2 AND revoked_at IS NULL FOR UPDATE`, device.DeviceID, device.MerchantID).Scan(&tokenHash); err != nil {
-			return deviceErr("DEVICE_UNAUTHORIZED", 401)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return deviceErr("DEVICE_UNAUTHORIZED", 401)
+			}
+			return err
 		}
 		var existingID string
 		var existingHash []byte

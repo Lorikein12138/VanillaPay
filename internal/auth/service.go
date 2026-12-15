@@ -997,15 +997,25 @@ func (s *Service) ResolveSession(ctx context.Context, token, role, csrfToken str
 	var subject int64
 	var csrfHash []byte
 	var expires time.Time
-	if err := s.pool.QueryRow(ctx, `SELECT subject_id,csrf_hash,expires_at FROM sessions WHERE token_hash=$1 AND role=$2 AND revoked_at IS NULL`, HashOpaque(token), role).Scan(&subject, &csrfHash, &expires); err != nil || !expires.After(s.clock.Now()) {
+	err := s.pool.QueryRow(ctx, `SELECT subject_id,csrf_hash,expires_at FROM sessions WHERE token_hash=$1 AND role=$2 AND revoked_at IS NULL`, HashOpaque(token), role).Scan(&subject, &csrfHash, &expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SessionIdentity{}, appError("UNAUTHENTICATED", 401)
+	}
+	if err != nil {
+		return SessionIdentity{}, err
+	}
+	if !expires.After(s.clock.Now()) {
 		return SessionIdentity{}, appError("UNAUTHENTICATED", 401)
 	}
 	if write && (csrfToken == "" || subtle.ConstantTimeCompare(csrfHash, HashOpaque(csrfToken)) != 1) {
 		return SessionIdentity{}, appError("CSRF_FAILED", 403)
 	}
 	account, err := (Repository{DB: s.pool}).ByID(ctx, role, subject)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return SessionIdentity{}, appError("UNAUTHENTICATED", 401)
+	}
+	if err != nil {
+		return SessionIdentity{}, err
 	}
 	merchantID := int64(0)
 	if role == "merchant" {
