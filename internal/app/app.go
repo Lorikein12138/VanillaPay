@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"vanillapay/internal/auth"
 	"vanillapay/internal/config"
+	"vanillapay/internal/db/migrations"
 	"vanillapay/internal/device"
 	"vanillapay/internal/jobs"
 	"vanillapay/internal/merchant"
@@ -134,6 +135,11 @@ func NewWithDependencies(ctx context.Context, cfg config.Config, deps Dependenci
 		readiness:    readiness,
 	}
 	if pool, ok := database.(*pgxpool.Pool); ok {
+		requiredVersions, err := migrations.RequiredVersions()
+		if err != nil {
+			database.Close()
+			return nil, fmt.Errorf("discover application migrations: %w", err)
+		}
 		queue := &jobs.RiverQueue{}
 		mailer := deps.Mailer
 		if !mailerProvided {
@@ -170,11 +176,12 @@ func NewWithDependencies(ctx context.Context, cfg config.Config, deps Dependenci
 		}
 		a.readiness = append(a.readiness,
 			ReadinessFunc(func(ctx context.Context) error {
-				var version int64
-				if err := pool.QueryRow(ctx, `SELECT COALESCE(max(version_id),0) FROM goose_db_version WHERE is_applied`).Scan(&version); err != nil {
+				var applied int
+				if err := pool.QueryRow(ctx, `SELECT count(DISTINCT version_id) FROM goose_db_version
+					WHERE is_applied AND version_id = ANY($1::bigint[])`, requiredVersions).Scan(&applied); err != nil {
 					return err
 				}
-				if version < 11 {
+				if applied != len(requiredVersions) {
 					return errors.New("application migrations are incomplete")
 				}
 				return nil

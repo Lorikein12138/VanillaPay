@@ -47,8 +47,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (DeviceIdentit
 		return DeviceIdentity{}, deviceErr("DEVICE_UNAUTHORIZED", 401)
 	}
 	id, err := s.repository.DeviceIdentityByTokenHash(ctx, hash(token))
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return DeviceIdentity{}, deviceErr("DEVICE_UNAUTHORIZED", 401)
+	}
+	if err != nil {
+		return DeviceIdentity{}, err
 	}
 	return id, nil
 }

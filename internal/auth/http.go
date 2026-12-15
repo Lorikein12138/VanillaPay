@@ -213,6 +213,12 @@ func (h *Handler) adminPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) actorForEmailCode(r *http.Request) platform.Actor {
+	if actor, ok := platform.ActorFromContext(r.Context()); ok {
+		if actor.Role == "merchant" && actor.SubjectID > 0 {
+			return actor
+		}
+		return platform.Actor{}
+	}
 	for _, role := range []string{"merchant", "admin"} {
 		if token := h.sessionToken(r, role); token != "" {
 			if identity, err := h.Service.ResolveSession(r.Context(), token, role, "", false); err == nil {

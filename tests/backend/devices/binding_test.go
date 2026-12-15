@@ -11,10 +11,66 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"vanillapay/internal/device"
 	"vanillapay/internal/platform"
 	"vanillapay/tests/backend/testsupport"
 )
+
+func TestHTTP_DeviceReadFailuresDoNotInvalidateCredentials(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	merchantID, _ := db.SeedMerchant(t)
+	f := testsupport.NewHTTPFixture(t, db)
+	service := f.App.Services.Device
+	actor := platform.Actor{Role: "merchant", SubjectID: merchantID, MerchantID: merchantID}
+	binding, err := service.NewBinding(t.Context(), actor, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := service.Redeem(t.Context(), device.RedeemRequest{Code: binding.Code, DeviceName: "test", AppVersion: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.DeviceToken = credential.DeviceToken
+	identity, err := service.Authenticate(t.Context(), f.DeviceToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := deviceReceipt("d6e575f4-536d-4c8f-90aa-beb1bb2f0051", 100, db.Clock.Now())
+	checkHeartbeat := func(status int, code string) {
+		t.Helper()
+		res := f.Request(t, "POST", "/api/v1/device/heartbeat", map[string]string{"app_version": "1"}, "device")
+		var envelope struct {
+			Error struct{ Code string }
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &envelope); err != nil || res.Code != status || envelope.Error.Code != code {
+			t.Errorf("heartbeat: status=%d code=%q want %d %q, err=%v", res.Code, envelope.Error.Code, status, code, err)
+		}
+		if status == 500 && strings.Contains(res.Body.String(), "devices") {
+			t.Error("heartbeat leaked database details")
+		}
+	}
+	if _, err := db.Pool.Exec(t.Context(), `ALTER TABLE devices RENAME TO unavailable_devices`); err != nil {
+		t.Fatal(err)
+	}
+	checkHeartbeat(500, "INTERNAL_ERROR")
+	// Exercise the transaction's second check with an identity issued before the failure.
+	var pgErr *pgconn.PgError
+	if _, err := service.Ingest(t.Context(), identity, receipt); !errors.As(err, &pgErr) || pgErr.Code != "42P01" {
+		t.Errorf("receipt lookup failure: got %v, want undefined table", err)
+	}
+	if _, err := db.Pool.Exec(t.Context(), `ALTER TABLE unavailable_devices RENAME TO devices`); err != nil {
+		t.Fatal(err)
+	}
+	checkHeartbeat(200, "")
+	if err := service.Revoke(t.Context(), actor); err != nil {
+		t.Fatal(err)
+	}
+	checkHeartbeat(401, "DEVICE_UNAUTHORIZED")
+	if _, err := service.Ingest(t.Context(), identity, receipt); !hasCode(err, "DEVICE_UNAUTHORIZED") {
+		t.Errorf("receipt after revocation: got %v, want DEVICE_UNAUTHORIZED", err)
+	}
+}
 
 func TestDB_BindingExpiresAtFiveMinutesAndCannotBeConsumedAfterExpiry(t *testing.T) {
 	db := testsupport.NewDatabase(t)
