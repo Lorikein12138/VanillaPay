@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -12,11 +13,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
-    name: Backend Checks
+  backend-static:
+    name: Backend Static Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          files=$(git ls-files -z -- '*.go' | xargs -0 gofmt -l)
+          if [[ -n $files ]]; then
+            printf 'Run gofmt on these files:\n%s\n' "$files" >&2
+            exit 1
+          fi
+      - name: Check generated database code
+        run: |
+          go tool sqlc generate
+          changes=$(git status --porcelain --untracked-files=all -- internal/db/sqlc/)
+          if [ -n "$changes" ]; then
+            echo "$changes" >&2
+            exit 1
+          fi
+      - name: Run Go vet
+        run: go vet ./...
+      - name: Run Go lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.14.0
+          args: ./...
+
+  backend-tests:
+    name: Backend Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
+    services: &test-services
       postgres:
         image: postgres:17.6-alpine3.22
         env:
@@ -28,31 +65,39 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
-    env:
+    env: &test-env
       TEST_DATABASE_URL: postgres://postgres@localhost:5432/vanillapay_ci?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate production Compose
-        # The console recovery page tells operators to run `docker exec vanillapay ...`.
-        run: |
-          docker compose config --quiet
-          test "$(docker compose config --format json | jq -r '.services.app.container_name')" = vanillapay
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: '1.27.3'
-          cache: true
-          cache-dependency-path: go.sum
-      - name: Run Go vet
-        run: go vet ./...
-      - name: Run Go lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.14.0
-          args: ./...
-      # NewDatabase isolates schemas; five consecutive local shuffled runs passed.
-      # Shuffle test order and disable result caching on every PostgreSQL-backed run.
+      - *setup-go
       - name: Run backend tests
         run: go test -count=1 -shuffle=on ./...
+
+  backend-race:
+    name: Backend Race Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services: *test-services
+    env: *test-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-go
+      - name: Check for data races
+        run: go test -race -count=1 -shuffle=on ./...
+
+  backend:
+    name: Backend Checks
+    needs: [backend-static, backend-tests, backend-race]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all jobs to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Backend results: $RESULTS"
+          test "$RESULTS" = 'success success success'
 
   frontend:
     name: Frontend Checks
@@ -69,11 +114,16 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - name: Check API types are up to date
+      - name: Check generated API types and routes
         working-directory: .
         run: |
           npm --prefix web run api:generate
-          git diff --exit-code -- web/src/api/schema.d.ts
+          npm --prefix web run routes:generate
+          changes=$(git status --porcelain --untracked-files=all -- web/src/api/schema.d.ts web/src/routeTree.gen.ts)
+          if [ -n "$changes" ]; then
+            echo "$changes" >&2
+            exit 1
+          fi
       - name: Run frontend lint
         run: npm run lint
       - name: Check frontend types
@@ -83,13 +133,13 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-  e2e:
-    name: End-to-End Tests
+  e2e-360:
+    name: Chromium 360 Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container:
+    container: &e2e-container
       image: mcr.microsoft.com/playwright@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f # v1.64.1-noble
-    services:
+    services: &e2e-services
       postgres:
         image: postgres:17.6-alpine3.22
         env:
@@ -101,21 +151,10 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      APP_ENV: development
-      DATABASE_URL: postgres://postgres@postgres:5432/vanillapay_e2e?sslmode=disable
-      PUBLIC_BASE_URL: http://localhost:8080
-      LISTEN_ADDR: localhost:8080
-      DATA_DIR: .local/ci-e2e-data
-      DOWNLOADS_DIR: .local/ci-e2e-downloads
-      TRUSTED_PROXY_CIDRS: ''
-      E2E_BASE_URL: http://localhost:8080
-    steps:
+      E2E_PROJECT: chromium-360
+    steps: &e2e-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: '1.27.3'
-          cache: true
-          cache-dependency-path: go.sum
+      - *setup-go
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.22.0'
@@ -141,6 +180,14 @@ jobs:
       - run: npm run build
         working-directory: web
       - name: Build and start backend
+        env:
+          APP_ENV: development
+          DATABASE_URL: postgres://postgres@postgres:5432/vanillapay_e2e?sslmode=disable
+          PUBLIC_BASE_URL: http://localhost:8080
+          LISTEN_ADDR: localhost:8080
+          DATA_DIR: .local/ci-e2e-data
+          DOWNLOADS_DIR: .local/ci-e2e-downloads
+          TRUSTED_PROXY_CIDRS: ''
         shell: bash
         run: |
           mkdir -p .local "$DATA_DIR" "$DOWNLOADS_DIR"
@@ -168,7 +215,9 @@ jobs:
           echo 'Backend readiness timed out'
           exit 1
       - name: Run Playwright tests
-        run: npm run e2e
+        env:
+          E2E_BASE_URL: http://localhost:8080
+        run: npm run e2e -- --project="$E2E_PROJECT"
         working-directory: web
       - name: Stop backend
         if: always()
@@ -177,6 +226,51 @@ jobs:
           if [ -f .local/server.pid ]; then
             kill "$(cat .local/server.pid)" 2>/dev/null || true
           fi
+
+  e2e-768:
+    name: Chromium 768 Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: *e2e-container
+    services: *e2e-services
+    env:
+      E2E_PROJECT: chromium-768
+    steps: *e2e-steps
+
+  e2e-1280:
+    name: Chromium 1280 Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: *e2e-container
+    services: *e2e-services
+    env:
+      E2E_PROJECT: chromium-1280
+    steps: *e2e-steps
+
+  e2e-console:
+    name: Console Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: *e2e-container
+    services: *e2e-services
+    env:
+      E2E_PROJECT: public-site-settings
+      E2E_ISOLATED_CONSOLE: '1'
+    steps: *e2e-steps
+
+  e2e:
+    name: End-to-End Tests
+    needs: [e2e-360, e2e-768, e2e-1280, e2e-console]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all jobs to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Playwright results: $RESULTS"
+          test "$RESULTS" = 'success success success success'
 
   android:
     name: Android Checks
@@ -189,41 +283,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Require a monitor version change for app source changes
-        shell: bash
+      - name: Check monitor versionCode
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if ! git diff --quiet "$PR_BASE_SHA" HEAD -- app/src/main/; then
-            previous=$(git show "$PR_BASE_SHA:android/app/build.gradle.kts" | sed -n 's/^val monitorVersion = "\([^"]*\)"$/\1/p')
-            current=$(sed -n 's/^val monitorVersion = "\([^"]*\)"$/\1/p' app/build.gradle.kts)
-            if [[ -z "$previous" || -z "$current" || "$previous" == "$current" ]]; then
-              echo 'Changes under android/app/src/main/ require a monitorVersion change.'
-              exit 1
-            fi
-          fi
+        run: bash ../scripts/monitor-apk.sh check-version "$PR_BASE_SHA"
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: false
       - name: Check preinstalled Android SDK
         run: |
           sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           test -f "$sdk/platforms/android-37.0/android.jar" || { echo 'Android SDK platform 37.0 is required'; exit 1; }
           test -x "$sdk/build-tools/36.0.0/aapt2" || { echo 'Android SDK build-tools 36.0.0 are required'; exit 1; }
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-      - name: Run Android lint and unit tests and build the debug APK
-        run: ./gradlew lint testDebugUnitTest assembleDebug
+      - name: Run Android lint
+        run: bash ../scripts/ci-gradle.sh lint
+      - name: Run Android unit tests
+        run: bash ../scripts/ci-gradle.sh testDebugUnitTest
+      - name: Build debug APK
+        run: bash ../scripts/ci-gradle.sh assembleDebug
       - name: Run Android screenshot tests
-        run: ./gradlew testDebugUnitTest -PmonitorScreenshots --tests '*MonitorScreenshotTest' --tests '*ConnectionDiagnosticsScreenshotTest'
+        run: bash ../scripts/ci-gradle.sh testDebugUnitTest -PmonitorScreenshots --tests '*MonitorScreenshotTest' --tests '*ConnectionDiagnosticsScreenshotTest'
       - name: Check screenshot outputs
         shell: bash
         run: |
           screens=../.artifacts/android-screens
-          test "$(find "$screens" -type f -name '*.png' ! -name 'connection-diagnostics-*.png' -size +0c | wc -l)" -eq 32
-          test -s "$screens/connection-diagnostics-light-360.png"
-          test -s "$screens/connection-diagnostics-dark-360.png"
+          test "$(find "$screens" -type f -name '*.png' -size +0c | wc -l)" -eq 36
+          for file in {bind,setup,main,settings,diagnostics,startup-vivo}-{light,dark}-{360,411}.png \
+                      {receipt-error,scan,scan-denied,scan-photo-error,connection-diagnostics,connection-diagnostics-listener-recovery}-{light,dark}-360.png; do
+            test -s "$screens/$file" || { echo "Missing screenshot $file" >&2; exit 1; }
+          done
 
   # Rehearses the release workflow without its secrets: a release APK signed with a
   # throwaway key, the image built from it exactly as release.yml does (not pushed),
@@ -251,6 +344,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: false
+      - name: Validate production Compose
+        # The console recovery page tells operators to run `docker exec vanillapay ...`.
+        run: |
+          docker compose config --quiet
+          test "$(docker compose config --format json | jq -r '.services.app.container_name')" = vanillapay
       - name: Build release APK with a throwaway key
         id: apk
         working-directory: android
@@ -275,24 +375,9 @@ jobs:
             -alias ci -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=VanillaPay CI'
           expected=$(keytool -exportcert -keystore "$VANILLAPAY_KEYSTORE_PATH" -alias ci \
             -storepass:env VANILLAPAY_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
-          ./gradlew assembleRelease -PvanillapayBaseUrl=https://pay.lorikein.com
+          bash ../scripts/ci-gradle.sh assembleRelease -PvanillapayBaseUrl=https://pay.lorikein.com
 
-          shopt -s nullglob
-          apks=(app/build/outputs/apk/release/vanillapay-monitor-*.apk)
-          if (( ${#apks[@]} != 1 )); then
-            echo 'Expected one release APK' >&2
-            exit 1
-          fi
-          apk=${apks[0]}
-          actual=$("$apksigner" verify --print-certs "$apk" |
-            awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print tolower($2) }')
-          if [[ $actual != "$expected" ]]; then
-            echo 'Release APK is not signed with the configured key' >&2
-            exit 1
-          fi
-          context="$RUNNER_TEMP/vanillapay-release"
-          bash ../scripts/release-context.sh "$apk" "$context"
-          echo "context=$context" >> "$GITHUB_OUTPUT"
+          bash ../scripts/monitor-apk.sh package "$expected" "$RUNNER_TEMP/vanillapay-release"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build release image
         env:
@@ -314,28 +399,37 @@ jobs:
         run: |
           encryption_key=$(openssl rand -base64 32)
           echo "::add-mask::$encryption_key"
-          # Same entrypoint and network layout as compose.yaml.
-          docker run -d --name vanillapay-ci --network host \
-            -e APP_ENV=production \
-            -e PUBLIC_BASE_URL=https://pay.example.com \
-            -e LISTEN_ADDR=127.0.0.1:18080 \
-            -e TRUSTED_PROXY_CIDRS=127.0.0.1/32 \
-            -e DATABASE_URL='postgres://postgres@127.0.0.1:5432/vanillapay_image?sslmode=disable' \
-            -e APP_ENCRYPTION_KEY="$encryption_key" \
-            --entrypoint /bin/bash vanillapay:ci -ec 'server migrate up && exec server serve'
+          export APP_ENCRYPTION_KEY="$encryption_key"
+          export CI_DATA_DIR="$RUNNER_TEMP/vanillapay-ci-data"
+          sudo install -d -o 65532 -g 65532 -m 0700 "$CI_DATA_DIR"
+          override="$RUNNER_TEMP/vanillapay-ci.yaml"
+          cat > "$override" <<'YAML'
+          services:
+            app:
+              image: vanillapay:ci
+              pull_policy: never
+              container_name: vanillapay-ci
+              environment:
+                DATABASE_URL: postgres://postgres@127.0.0.1:5432/vanillapay_image?sslmode=disable
+                APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
+              volumes:
+                - ${CI_DATA_DIR:?}:/var/lib/vanillapay
+          YAML
+          compose=(docker compose -p vanillapay-ci -f compose.yaml -f "$override")
+          trap '"${compose[@]}" down --volumes' EXIT
+          "${compose[@]}" config --format json | jq -e --arg dir "$CI_DATA_DIR" '
+            .services.app |
+              .image == "vanillapay:ci" and .pull_policy == "never" and
+              .container_name == "vanillapay-ci" and
+              (.volumes | length == 1) and .volumes[0].type == "bind" and
+              .volumes[0].source == $dir and .volumes[0].target == .environment.DATA_DIR'
+          if ! "${compose[@]}" up --wait --wait-timeout 90 app; then
+            docker logs vanillapay-ci
+            exit 1
+          fi
+          test "$(docker inspect -f '{{.State.Health.Status}}' vanillapay-ci)" = healthy
           base=http://127.0.0.1:18080
-          for attempt in {1..60}; do
-            if curl --fail --silent "$base/health/ready" > /dev/null; then
-              break
-            fi
-            if [[ $(docker inspect -f '{{.State.Running}}' vanillapay-ci) != true || $attempt == 60 ]]; then
-              docker logs vanillapay-ci
-              echo 'Image did not become ready' >&2
-              exit 1
-            fi
-            sleep 1
-          done
-
+          curl --fail --silent --show-error "$base/health/ready" > /dev/null
           curl --fail --silent "$base/" | grep -q '<div id="root">'
           curl --fail --silent --output /dev/null "$base/favicon.ico"
           manifest=$(curl --fail --silent "$base/downloads/latest.json")
@@ -344,6 +438,3 @@ jobs:
           sha=$(curl --fail --silent "$base/downloads/$file" | sha256sum | cut -d' ' -f1)
           test "$sha" = "$(jq -er .sha256 <<< "$manifest")"
           echo "Image serves the app and $file"
-      - name: Stop image
-        if: always()
-        run: docker rm -f -v vanillapay-ci > /dev/null 2>&1 || true

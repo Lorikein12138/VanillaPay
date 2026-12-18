@@ -85,9 +85,23 @@ const getPlan = `-- name: GetPlan :one
 SELECT id,revision,name_zh,name_en,price_cents,duration_days,channels,purchase_limit,deleted_at,created_at,updated_at FROM plans WHERE id=$1
 `
 
-func (q *Queries) GetPlan(ctx context.Context, id int64) (Plan, error) {
+type GetPlanRow struct {
+	ID            int64              `json:"id"`
+	Revision      int64              `json:"revision"`
+	NameZh        string             `json:"name_zh"`
+	NameEn        string             `json:"name_en"`
+	PriceCents    int64              `json:"price_cents"`
+	DurationDays  int32              `json:"duration_days"`
+	Channels      []string           `json:"channels"`
+	PurchaseLimit pgtype.Int4        `json:"purchase_limit"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetPlan(ctx context.Context, id int64) (GetPlanRow, error) {
 	row := q.db.QueryRow(ctx, getPlan, id)
-	var i Plan
+	var i GetPlanRow
 	err := row.Scan(
 		&i.ID,
 		&i.Revision,
@@ -302,15 +316,29 @@ const listVisiblePlans = `-- name: ListVisiblePlans :many
 SELECT id,revision,name_zh,name_en,price_cents,duration_days,channels,purchase_limit,deleted_at,created_at,updated_at FROM plans WHERE deleted_at IS NULL ORDER BY price_cents,id
 `
 
-func (q *Queries) ListVisiblePlans(ctx context.Context) ([]Plan, error) {
+type ListVisiblePlansRow struct {
+	ID            int64              `json:"id"`
+	Revision      int64              `json:"revision"`
+	NameZh        string             `json:"name_zh"`
+	NameEn        string             `json:"name_en"`
+	PriceCents    int64              `json:"price_cents"`
+	DurationDays  int32              `json:"duration_days"`
+	Channels      []string           `json:"channels"`
+	PurchaseLimit pgtype.Int4        `json:"purchase_limit"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListVisiblePlans(ctx context.Context) ([]ListVisiblePlansRow, error) {
 	rows, err := q.db.Query(ctx, listVisiblePlans)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Plan{}
+	items := []ListVisiblePlansRow{}
 	for rows.Next() {
-		var i Plan
+		var i ListVisiblePlansRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Revision,

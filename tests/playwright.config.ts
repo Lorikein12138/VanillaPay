@@ -36,7 +36,9 @@ export default {
       name: 'console',
       testMatch: '**/console/console.spec.ts',
       grepInvert: [globalAnnouncement, publicSiteSettings],
-      dependencies: viewports.map(({ name }) => name),
+      // The CI console job owns a fresh database. Preserve the remaining
+      // console -> announcements -> public settings chain within that job.
+      dependencies: process.env.E2E_ISOLATED_CONSOLE === '1' ? [] : viewports.map(({ name }) => name),
       use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } },
     },
     {
