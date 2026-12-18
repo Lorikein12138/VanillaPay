@@ -224,24 +224,30 @@ type MediaAsset struct {
 }
 
 type Merchant struct {
-	ID                 int64              `json:"id"`
-	Username           string             `json:"username"`
-	UsernameNormalized string             `json:"username_normalized"`
-	Email              string             `json:"email"`
-	EmailNormalized    string             `json:"email_normalized"`
-	Pid                string             `json:"pid"`
-	PasswordHash       string             `json:"password_hash"`
-	KeyCipher          []byte             `json:"key_cipher"`
-	KeyVersion         int32              `json:"key_version"`
-	RsaPublicKeyPem    pgtype.Text        `json:"rsa_public_key_pem"`
-	RsaKeyUpdatedAt    pgtype.Timestamptz `json:"rsa_key_updated_at"`
-	BannedAt           pgtype.Timestamptz `json:"banned_at"`
-	BanReason          pgtype.Text        `json:"ban_reason"`
-	TotpCipher         []byte             `json:"totp_cipher"`
-	LastTotpStep       int64              `json:"last_totp_step"`
-	Preferences        []byte             `json:"preferences"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	ID                   int64              `json:"id"`
+	Username             string             `json:"username"`
+	UsernameNormalized   string             `json:"username_normalized"`
+	Email                string             `json:"email"`
+	EmailNormalized      string             `json:"email_normalized"`
+	Pid                  string             `json:"pid"`
+	PasswordHash         string             `json:"password_hash"`
+	KeyCipher            []byte             `json:"key_cipher"`
+	KeyVersion           int32              `json:"key_version"`
+	RsaPublicKeyPem      pgtype.Text        `json:"rsa_public_key_pem"`
+	RsaKeyUpdatedAt      pgtype.Timestamptz `json:"rsa_key_updated_at"`
+	BannedAt             pgtype.Timestamptz `json:"banned_at"`
+	BanReason            pgtype.Text        `json:"ban_reason"`
+	TotpCipher           []byte             `json:"totp_cipher"`
+	LastTotpStep         int64              `json:"last_totp_step"`
+	Preferences          []byte             `json:"preferences"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	ApprovalState        string             `json:"approval_state"`
+	ApprovalReason       pgtype.Text        `json:"approval_reason"`
+	ApprovalReviewedAt   pgtype.Timestamptz `json:"approval_reviewed_at"`
+	CallbackHideName     bool               `json:"callback_hide_name"`
+	CallbackAlertArmed   bool               `json:"callback_alert_armed"`
+	CallbackAlertEpisode int64              `json:"callback_alert_episode"`
 }
 
 type MerchantCollectionSetting struct {
@@ -257,6 +263,14 @@ type MerchantIpRule struct {
 	MerchantID int64              `json:"merchant_id"`
 	Enabled    bool               `json:"enabled"`
 	Entries    []netip.Prefix     `json:"entries"`
+	Version    int64              `json:"version"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MerchantNotifyDomain struct {
+	MerchantID int64              `json:"merchant_id"`
+	Enabled    bool               `json:"enabled"`
+	Entries    []string           `json:"entries"`
 	Version    int64              `json:"version"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
@@ -313,20 +327,24 @@ type Order struct {
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
 	CreateRequestDigest      []byte             `json:"create_request_digest"`
+	IsTest                   bool               `json:"is_test"`
 }
 
 type Plan struct {
-	ID            int64              `json:"id"`
-	Revision      int64              `json:"revision"`
-	NameZh        string             `json:"name_zh"`
-	NameEn        string             `json:"name_en"`
-	PriceCents    int64              `json:"price_cents"`
-	DurationDays  int32              `json:"duration_days"`
-	Channels      []string           `json:"channels"`
-	PurchaseLimit pgtype.Int4        `json:"purchase_limit"`
-	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	ID              int64              `json:"id"`
+	Revision        int64              `json:"revision"`
+	NameZh          string             `json:"name_zh"`
+	NameEn          string             `json:"name_en"`
+	PriceCents      int64              `json:"price_cents"`
+	DurationDays    int32              `json:"duration_days"`
+	Channels        []string           `json:"channels"`
+	PurchaseLimit   pgtype.Int4        `json:"purchase_limit"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	MinOrderCents   pgtype.Int8        `json:"min_order_cents"`
+	MaxOrderCents   pgtype.Int8        `json:"max_order_cents"`
+	DailyLimitCents pgtype.Int8        `json:"daily_limit_cents"`
 }
 
 type PlanPurchaseCounter struct {
@@ -431,6 +449,7 @@ type SiteSetting struct {
 	Payment     []byte             `json:"payment"`
 	Billing     []byte             `json:"billing"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Risk        []byte             `json:"risk"`
 }
 
 type Subscription struct {

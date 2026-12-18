@@ -69,14 +69,14 @@ jobs:
             echo "ghcr=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/vanillapay"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -183,28 +183,9 @@ jobs:
           rm -rf -- "$signing_dir"
           trap - EXIT
 
-          shopt -s nullglob
-          apks=(app/build/outputs/apk/release/vanillapay-monitor-*.apk)
-          if (( ${#apks[@]} != 1 )); then
-            echo 'Expected one release APK' >&2
-            exit 1
-          fi
-          apk=${apks[0]}
-          certs=$("$apksigner" verify --print-certs "$apk")
-          actual=$(awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print tolower($2) }' <<< "$certs")
-          if [[ $actual != "$expected" ]]; then
-            echo 'APK signing certificate does not match ANDROID_SIGNING_CERT_SHA256' >&2
-            exit 1
-          fi
+          bash ../scripts/monitor-apk.sh package "$expected" "$RUNNER_TEMP/vanillapay-release"
 
-          context="$RUNNER_TEMP/vanillapay-release"
-          bash ../scripts/release-context.sh "$apk" "$context"
-          {
-            echo "context=$context"
-            echo "path=$context/downloads/${apk##*/}"
-          } >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.registry.outputs.digest == ''
         with:
           name: vanillapay-monitor
@@ -250,11 +231,19 @@ jobs:
               echo "Release version digest mismatch for $image" >&2
               exit 1
             fi
+            labels=$(docker buildx imagetools inspect --format '{{json .Image.Config.Labels}}' "$image@$digest")
+            if ! jq -e --arg version "$VERSION" --arg sha "$RELEASE_SHA" \
+              '.["org.opencontainers.image.version"] == $version and .["org.opencontainers.image.revision"] == $sha' \
+              <<< "$labels" > /dev/null; then
+              echo "Release version or revision mismatch for $image" >&2
+              exit 1
+            fi
           done
 
           # Only the highest formal release at the current master tip may update latest.
           master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
           if [[ $master != "$RELEASE_SHA" ]]; then
+            echo "Skipping latest for $VERSION because master has moved"
             exit 0
           fi
           highest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq "
@@ -271,4 +260,11 @@ jobs:
           fi
           for image in "$HUB_IMAGE" "$GHCR_IMAGE"; do
             docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image@$digest"
+          done
+          for image in "$HUB_IMAGE" "$GHCR_IMAGE"; do
+            actual=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:latest")
+            if [[ $actual != "$digest" ]]; then
+              echo "Latest digest mismatch for $image" >&2
+              exit 1
+            fi
           done
