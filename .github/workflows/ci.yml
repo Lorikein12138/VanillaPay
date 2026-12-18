@@ -378,7 +378,7 @@ jobs:
           bash ../scripts/ci-gradle.sh assembleRelease -PvanillapayBaseUrl=https://pay.lorikein.com
 
           bash ../scripts/monitor-apk.sh package "$expected" "$RUNNER_TEMP/vanillapay-release"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build release image
         env:
           VERSION: v1.0.0
