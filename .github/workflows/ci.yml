@@ -13,10 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend-static:
-    name: Backend Static Checks
+  backend:
+    name: Backend Checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    services: &test-services
+      postgres:
+        image: postgres:17.6-alpine3.22
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: vanillapay_ci
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vanillapay_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env: &test-env
+      TEST_DATABASE_URL: postgres://postgres@localhost:5432/vanillapay_ci?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &setup-go
@@ -48,28 +62,6 @@ jobs:
         with:
           version: v2.14.0
           args: ./...
-
-  backend-tests:
-    name: Backend Tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    services: &test-services
-      postgres:
-        image: postgres:17.6-alpine3.22
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: vanillapay_ci
-        ports: [5432:5432]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d vanillapay_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-    env: &test-env
-      TEST_DATABASE_URL: postgres://postgres@localhost:5432/vanillapay_ci?sslmode=disable
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - *setup-go
       - name: Run backend tests
         run: go test -count=1 -shuffle=on ./...
 
@@ -84,20 +76,6 @@ jobs:
       - *setup-go
       - name: Check for data races
         run: go test -race -count=1 -shuffle=on ./...
-
-  backend:
-    name: Backend Checks
-    needs: [backend-static, backend-tests, backend-race]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: Require all jobs to succeed
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Backend results: $RESULTS"
-          test "$RESULTS" = 'success success success'
 
   frontend:
     name: Frontend Checks
@@ -133,8 +111,8 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-  e2e-360:
-    name: Chromium 360 Tests
+  e2e:
+    name: End-to-End Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container: &e2e-container
@@ -151,7 +129,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      E2E_PROJECT: chromium-360
+      E2E_SUITE: website
     steps: &e2e-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-go
@@ -217,7 +195,21 @@ jobs:
       - name: Run Playwright tests
         env:
           E2E_BASE_URL: http://localhost:8080
-        run: npm run e2e -- --project="$E2E_PROJECT"
+        shell: bash
+        run: |
+          case "$E2E_SUITE" in
+            website)
+              npm run e2e -- --workers=3 --project=chromium-360 --project=chromium-768 --project=chromium-1280
+              ;;
+            console)
+              # Run the complete console dependency chain in its own database.
+              E2E_ISOLATED_CONSOLE=1 npm run e2e -- --project=public-site-settings
+              ;;
+            *)
+              echo "Unknown Playwright suite: $E2E_SUITE" >&2
+              exit 1
+              ;;
+          esac
         working-directory: web
       - name: Stop backend
         if: always()
@@ -227,50 +219,15 @@ jobs:
             kill "$(cat .local/server.pid)" 2>/dev/null || true
           fi
 
-  e2e-768:
-    name: Chromium 768 Tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    container: *e2e-container
-    services: *e2e-services
-    env:
-      E2E_PROJECT: chromium-768
-    steps: *e2e-steps
-
-  e2e-1280:
-    name: Chromium 1280 Tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    container: *e2e-container
-    services: *e2e-services
-    env:
-      E2E_PROJECT: chromium-1280
-    steps: *e2e-steps
-
   e2e-console:
-    name: Console Tests
+    name: Console E2E Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container: *e2e-container
     services: *e2e-services
     env:
-      E2E_PROJECT: public-site-settings
-      E2E_ISOLATED_CONSOLE: '1'
+      E2E_SUITE: console
     steps: *e2e-steps
-
-  e2e:
-    name: End-to-End Tests
-    needs: [e2e-360, e2e-768, e2e-1280, e2e-console]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: Require all jobs to succeed
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Playwright results: $RESULTS"
-          test "$RESULTS" = 'success success success success'
 
   android:
     name: Android Checks
