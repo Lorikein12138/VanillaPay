@@ -104,6 +104,25 @@ class MonitorQueueTest {
         }
     }
 
+    @Test fun unreadAssistantReceiptsQueueOncePerDistinctEvent() = runBlocking {
+        withDatabase { db ->
+            val plain = initial.copy(title = "微信收款助手", body = "微信支付收款10.00元")
+            assertTrue(capture(db, plain))
+            val same = plain.copy(postTime = 2_000, body = "[2条]微信收款助手: 微信支付收款10.00元")
+            assertFalse(capture(db, same))
+            val second = same.copy(postTime = 3_000, notificationTime = 3_000, body = "[2条]微信收款助手: 微信支付收款5.00元")
+            assertTrue(capture(db, second))
+            val third = same.copy(postTime = 4_000, notificationTime = 4_000, body = "[3条]微信收款助手: 微信支付收款10.00元")
+            assertTrue(capture(db, third))
+            assertFalse(capture(db, third))
+            val fourth = third.copy(postTime = 5_000, notificationTime = 5_000, body = "[4条]微信收款助手: 微信支付收款10.00元")
+            assertTrue(capture(db, fourth))
+            assertFalse(capture(db, fourth))
+            assertEquals(listOf(1000L, 1000L, 500L, 1000L), db.dao().recent(session.deviceId).first().map { it.cents })
+            assertEquals(4, db.dao().pending(session.deviceId).first())
+        }
+    }
+
     @Test fun storesTheCorrectedTimeAndExactPayloadAcrossRetries() = runBlocking {
         withDatabase { db ->
             assertTrue(capture(db, initial))
