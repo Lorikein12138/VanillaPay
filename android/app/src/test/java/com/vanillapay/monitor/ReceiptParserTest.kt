@@ -142,6 +142,24 @@ class ReceiptParserTest {
         assertEquals(2, groupedWeChat?.groupCount)
     }
 
+    @Test fun weChatUnreadAssistantReceiptsMatchStandaloneFingerprint() {
+        val plain = notice(Channel.WeChat, "微信收款助手", "微信支付收款10.00元")
+        val grouped = plain.copy(body = "[3条]微信收款助手: 微信支付收款10.00元")
+        val parsed = parseReceipt(grouped)
+        assertNotNull(parsed)
+        assertEquals(1000L, parsed!!.cents)
+        assertEquals(3, parsed.groupCount)
+        assertEquals(parseReceipt(plain)?.fingerprint, parsed.fingerprint)
+        val second = parseReceipt(grouped.copy(body = "[2条]微信收款助手：微信支付收款5.00元"))
+        assertEquals(500L, second?.cents)
+        assertEquals(2, second?.groupCount)
+        assertNull(parseReceipt(grouped.copy(title = "聊天群")))
+        assertNull(parseReceipt(grouped.copy(title = "微信")))
+        assertNull(parseReceipt(grouped.copy(packageName = "com.example.chat")))
+        assertNull(parseReceipt(grouped.copy(body = "微信收款助手: 微信支付收款10.00元")))
+        assertNull(parseReceipt(grouped.copy(body = "[3条]微信收款助手: 微信支付退款10.00元")))
+    }
+
     @Test fun rejectsPaymentsRefundsAndChatForEveryProvider() {
         val titles = listOf("支付宝", "微信支付")
         for ((channel, title) in Channel.entries.zip(titles)) {
