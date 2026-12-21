@@ -14,6 +14,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"vanillapay/internal/auth"
 	"vanillapay/internal/httpx"
 	"vanillapay/internal/platform"
 	"vanillapay/tests/backend/testsupport"
@@ -31,6 +32,9 @@ func TestHTTP_SEOSettingsAndIndex(t *testing.T) {
 	version := recoverySettingsVersion(t, fixture)
 	response := updateSettingsGroupHTTP(t, fixture, admin, "seo", value)
 	assertRecoveryAPIError(t, response, http.StatusOK, "")
+	value["canonical_origin"] = "https://example.4294967296"
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "seo", value), http.StatusBadRequest, "VALIDATION_ERROR")
+	value["canonical_origin"] = "https://canonical.example.test"
 	stale := fixture.Request(t, http.MethodPut, "/api/v1/console/settings/seo", map[string]any{"expected_version": version, "value": value}, admin)
 	assertRecoveryAPIError(t, stale, http.StatusConflict, "VERSION_CONFLICT")
 	guest := fixture.Request(t, http.MethodPut, "/api/v1/console/settings/seo", map[string]any{"expected_version": version, "value": value}, "guest")
@@ -100,6 +104,10 @@ func TestHTTP_SEOSettingsAndIndex(t *testing.T) {
 	if r := raw(http.MethodGet, "/"); r.Code != 302 || r.Header().Get("Location") != "https://external.example.test/" {
 		t.Fatalf("URL redirect=%d %s", r.Code, r.Header().Get("Location"))
 	}
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "home", map[string]any{"mode": "url", "html": nil, "url": "https://example.4294967296/"}), 200, "")
+	if r := raw(http.MethodGet, "/"); r.Code != 200 || r.Header().Get("Location") != "" {
+		t.Fatalf("invalid numeric-home redirect=%d %s", r.Code, r.Header().Get("Location"))
+	}
 	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "home", map[string]any{"mode": "url", "html": nil, "url": "https://canonical.example.test/index.html?lang=en"}), 200, "")
 	if r := raw(http.MethodGet, "/"); r.Code != 200 {
 		t.Fatalf("self redirect returned %d", r.Code)
@@ -142,11 +150,68 @@ func TestHTTP_SEOSettingsAndIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req := httptest.NewRequest(http.MethodGet, "https://pay.example.test/media/"+*qr.AssetID, nil)
+	req.AddCookie(&http.Cookie{Name: "__Host-vp_merchant", Value: "expired-session"})
+	rejectedMedia := httptest.NewRecorder()
+	router.ServeHTTP(rejectedMedia, req)
+	if rejectedMedia.Code != http.StatusUnauthorized || rejectedMedia.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("expired private-media session status=%d robots=%q", rejectedMedia.Code, rejectedMedia.Header().Get("X-Robots-Tag"))
+	}
+	hash, err := auth.HashPassword(fixturePassword, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var email string
+	if err := db.Pool.QueryRow(t.Context(), `UPDATE merchants SET password_hash=$1 WHERE id=$2 RETURNING email_normalized`, hash, merchantID).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	const merchantClient = "merchant:seo-media"
+	login := fixture.Request(t, http.MethodPost, "/api/v1/auth/login", auth.LoginRequest{Identifier: email, Password: fixturePassword}, merchantClient)
+	assertRecoveryAPIError(t, login, http.StatusOK, "")
+	var logoBytes bytes.Buffer
+	if err := png.Encode(&logoBytes, image.NewNRGBA(image.Rect(0, 0, 64, 64))); err != nil {
+		t.Fatal(err)
+	}
+	logo, err := fixture.App.Services.Settings.UploadLogo(t.Context(), platform.Actor{Role: "admin"}, &logoBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, publicURL := range []string{coverURL, logo["url"]} {
+		media := fixture.Request(t, http.MethodGet, publicURL, nil, merchantClient)
+		if media.Code != http.StatusOK || media.Header().Get("X-Robots-Tag") != "" {
+			t.Fatalf("public asset authenticated GET status=%d robots=%q", media.Code, media.Header().Get("X-Robots-Tag"))
+		}
+	}
+	privateMedia := fixture.Request(t, http.MethodGet, "/media/"+*qr.AssetID, nil, merchantClient)
+	if privateMedia.Code != http.StatusOK || privateMedia.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("owner private-media status=%d robots=%q", privateMedia.Code, privateMedia.Header().Get("X-Robots-Tag"))
+	}
 	value["cover_asset_id"] = qr.AssetID
 	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "seo", value), 400, "VALIDATION_ERROR")
 	var snapshot map[string]json.RawMessage
 	response = fixture.Request(t, http.MethodGet, "/api/v1/public/config", nil, "guest")
 	if err := json.Unmarshal(response.Body.Bytes(), &snapshot); err != nil || strings.Contains(string(snapshot["data"]), *qr.AssetID) {
 		t.Fatalf("private asset exposed in public config, err=%v", err)
+	}
+	if _, err := db.Pool.Exec(t.Context(), `UPDATE site_settings SET seo=jsonb_set(seo,'{canonical_origin}','"https://4294967296"'::jsonb)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/sitemap.xml"} {
+		r := raw(http.MethodGet, path)
+		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "https://pay.example.test/") || strings.Contains(r.Body.String(), "https://4294967296") {
+			t.Fatalf("stored invalid origin did not fall back on %s: status=%d", path, r.Code)
+		}
+	}
+}
+
+func TestDB_SEOSnapshotOmitsHomeHTML(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	application := db.NewApplication(t)
+	if _, err := db.Pool.Exec(t.Context(), `UPDATE site_settings SET home='{"mode":"html","html":"<main>Large custom home content</main>","url":null}'::jsonb`); err != nil {
+		t.Fatal(err)
+	}
+	content, err := application.Services.Settings.GetSEOContent(t.Context())
+	if err != nil || content.Home.Mode != "html" || content.Home.HTML != nil {
+		t.Fatalf("SEO snapshot should read only home mode and URL: %#v err=%v", content.Home, err)
 	}
 }

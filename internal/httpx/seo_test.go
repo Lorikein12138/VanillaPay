@@ -22,3 +22,13 @@ func TestSEORestrictedHeadersAndRobots(t *testing.T) {
 		t.Fatalf("robots.txt status=%d body=%q", response.Code, response.Body.String())
 	}
 }
+
+func TestSEOMediaAuthenticationFailureHasNoindex(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/media/private-asset", nil)
+	req.AddCookie(&http.Cookie{Name: "__Host-vp_merchant", Value: "expired-session"})
+	response := httptest.NewRecorder()
+	newTestRouter(t, nil).ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "UNAUTHENTICATED") || response.Header().Get("X-Robots-Tag") != noindex {
+		t.Fatalf("media authentication status=%d robots=%q body=%s", response.Code, response.Header().Get("X-Robots-Tag"), response.Body.String())
+	}
+}

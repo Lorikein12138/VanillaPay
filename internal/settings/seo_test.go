@@ -6,13 +6,13 @@ import (
 )
 
 func TestSEOGroupValidation(t *testing.T) {
-	for _, origin := range []string{"", "https://pay.example.test", "HTTPS://pay.example.test/"} {
+	for _, origin := range []string{"", "https://pay.example.test", "HTTPS://pay.example.test/", "https://192.0.2.1", "https://example.0xtech"} {
 		raw, _ := json.Marshal(map[string]any{"title": LanguageText{ZhCN: "站点"}, "description": LanguageText{En: "Pay"}, "canonical_origin": origin, "cover_asset_id": nil})
 		if _, _, err := ValidateGroup("seo", raw); err != nil {
 			t.Errorf("valid origin %q rejected: %v", origin, err)
 		}
 	}
-	for _, origin := range []string{"http://pay.example.test", "https://pay.example.test/path", "https://user@pay.example.test", "https://pay.example.test?", "https://pay.example.test/#fragment", "https://pay.example.test:0", "https://pay.example.test:99999"} {
+	for _, origin := range []string{"http://pay.example.test", "https://pay.example.test/path", "https://user@pay.example.test", "https://pay.example.test?", "https://pay.example.test/#fragment", "https://pay.example.test:0", "https://pay.example.test:99999", "https://4294967296", "https://example.4294967296", "https://999999999999", "https://example.0xffffffffffff"} {
 		raw, _ := json.Marshal(map[string]any{"title": LanguageText{}, "description": LanguageText{}, "canonical_origin": origin, "cover_asset_id": nil})
 		if _, _, err := ValidateGroup("seo", raw); err == nil {
 			t.Errorf("invalid origin %q accepted", origin)
@@ -47,5 +47,18 @@ func TestSEOHomeDestinationRejectsSelfRedirects(t *testing.T) {
 	target := "https://canonical.example.test/welcome?lang=en"
 	if got := HomeDestination(HomeGroupRequest{Mode: "url", URL: &target}, "https://canonical.example.test"); got != target {
 		t.Fatalf("external home destination = %s", got)
+	}
+}
+
+func TestSEOHomeDestinationRejectsInvalidNumericHosts(t *testing.T) {
+	for _, target := range []string{"https://4294967296/welcome", "https://example.4294967296", "https://999999999999", "https://example.0xffffffffffff"} {
+		if got := HomeDestination(HomeGroupRequest{Mode: "url", URL: &target}); got != "" {
+			t.Errorf("invalid numeric host accepted: %s", got)
+		}
+	}
+	for _, target := range []string{"https://192.0.2.1/welcome", "https://public.example.test/welcome", "https://example.0xtech"} {
+		if got := HomeDestination(HomeGroupRequest{Mode: "url", URL: &target}); got != target {
+			t.Errorf("valid destination %q became %q", target, got)
+		}
 	}
 }

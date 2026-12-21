@@ -73,7 +73,9 @@ func normalizeOrigin(raw string, allowHTTP bool) (string, bool) {
 		last := labels[len(labels)-1]
 		// Browsers parse numeric hostnames using IPv4 rules. Require the
 		// conventional IP spelling above so origin comparisons stay stable.
-		if _, err := strconv.ParseUint(last, 10, 32); err == nil || strings.HasPrefix(last, "0x") {
+		numeric := strings.Trim(last, "0123456789") == ""
+		hexNumeric := strings.HasPrefix(last, "0x") && strings.Trim(last[2:], "0123456789abcdef") == ""
+		if numeric || hexNumeric {
 			return "", false
 		}
 		for _, label := range labels {
@@ -189,7 +191,7 @@ func (s *Service) GetSEOContent(ctx context.Context) (SEOContent, error) {
 	var site SiteGroupRequest
 	var seo SEOSettings
 	var coverID string
-	err := s.pool.QueryRow(ctx, `SELECT site,home,seo,COALESCE(cover.id,logo.id,''),
+	err := s.pool.QueryRow(ctx, `SELECT site,jsonb_build_object('mode',home->'mode','url',home->'url'),seo,COALESCE(cover.id,logo.id,''),
 		COALESCE((SELECT content FROM legal_versions WHERE kind='terms' ORDER BY revision DESC LIMIT 1),'{}'::jsonb),
 		COALESCE((SELECT content FROM legal_versions WHERE kind='privacy' ORDER BY revision DESC LIMIT 1),'{}'::jsonb)
 		FROM site_settings s`+seoAssetJoins+` WHERE s.singleton`).Scan(&site, &result.Home, &seo, &coverID, &result.Terms, &result.Privacy)

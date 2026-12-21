@@ -240,6 +240,9 @@ func writePlatformError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if strings.HasPrefix(r.URL.Path, "/media/") {
+		w.Header().Set("X-Robots-Tag", noindex)
+	}
 	writeJSON(w, status, map[string]any{
 		"error":      map[string]any{"code": code, "message": code, "fields": fields, "details": map[string]any{}},
 		"request_id": middleware.GetReqID(r.Context()),
