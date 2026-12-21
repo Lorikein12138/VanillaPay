@@ -48,21 +48,22 @@ describe('foundation bootstrap', () => {
     expect(document.documentElement).not.toHaveAttribute('data-theme')
   })
 
-  it('switches language in place and persists it for the next visit', async () => {
+  it('switches the public language URL and persists the preference for private pages', async () => {
     const user = userEvent.setup()
     const { router, view } = renderApp('/')
     await screen.findByRole('heading', { level: 1, name: zhTitle })
 
     await chooseMenu(user, '语言', 'English')
 
-    expect(screen.getByRole('heading', { level: 1, name: enTitle })).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: enTitle })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Theme' })).toBeVisible()
     expect(document.documentElement.lang).toBe('en')
     expect(localStorage.getItem('vp-language')).toBe('en')
     expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toEqual({ lang: 'en' })
 
     view.unmount()
-    renderApp('/')
+    renderApp('/?lang=en')
     expect(await screen.findByRole('heading', { level: 1, name: enTitle })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Language' })).toBeVisible()
     expect(document.documentElement.lang).toBe('en')

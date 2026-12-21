@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { ReactNode } from 'react'
 import { SiteBrand } from '@/components/SiteBrand'
 import { parsePublicURL, usePublicConfig } from '@/lib/public-config'
+import { hasServerSEO, publicLanguageSearch } from '@/lib/i18n'
 
 /** Secondary footer link (legal, register, recovery): touch-sized, no horizontal padding so rows align with the gutter. */
 export const footerLinkClass =
@@ -51,8 +52,8 @@ export function PublicFooter({ children }: { children?: ReactNode }) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-x-6 border-t-[0.5px] border-border text-caption">
-          <Link className={footerLinkClass} to="/legal/$kind" params={{ kind: 'terms' }}>{t('polish.termsOfService')}</Link>
-          <Link className={footerLinkClass} to="/legal/$kind" params={{ kind: 'privacy' }}>{t('polish.privacyPolicy')}</Link>
+          <Link className={footerLinkClass} to="/legal/$kind" search={publicLanguageSearch(i18n.language)} reloadDocument={hasServerSEO()} params={{ kind: 'terms' }}>{t('polish.termsOfService')}</Link>
+          <Link className={footerLinkClass} to="/legal/$kind" search={publicLanguageSearch(i18n.language)} reloadDocument={hasServerSEO()} params={{ kind: 'privacy' }}>{t('polish.privacyPolicy')}</Link>
           {children}
         </div>
       </div>

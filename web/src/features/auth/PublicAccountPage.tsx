@@ -13,6 +13,7 @@ import { TopBar } from '@/components/TopBar'
 import { useLocalAction } from '@/features/merchant/CollectionParts'
 import { publicConfigQuery, usePublicConfig } from '@/lib/public-config'
 import { safePath } from '@/lib/redirect'
+import { publicLanguageHref } from '@/lib/i18n'
 import { allowedEmail } from '@/lib/email-domain'
 import { AccountError, AccountField, EmailCodeButton, EmailCodeNotice, useEmailCode, validPassword, validUsername } from './account-shared'
 import { Turnstile } from './Turnstile'
@@ -97,7 +98,7 @@ function PublicAccountForm({ mode, config }: { mode: 'register' | 'reset_passwor
     <AccountField label={t('polish.newPassword')} type="password" autoComplete="new-password" required disabled={busy} value={password} onChange={(event) => setPassword(event.target.value)} />
     <AccountField label={t('polish.confirmNewPassword')} type="password" autoComplete="new-password" required disabled={busy} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
     <p className="text-caption text-text-3">{t('polish.use12128CharactersAndEnterThe')}</p>
-    {register && <div className="space-y-2"><Checkbox aria-label={t('polish.iAgreeToTheTermsOfService')} required checked={terms} disabled={busy} onChange={(event) => setTerms(event.target.checked)}>{t('polish.iAgreeTo')}<a href="/legal/terms" target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{t('polish.termsOfService')}</a></Checkbox><Checkbox aria-label={t('polish.iAgreeToThePrivacyPolicy')} required checked={privacy} disabled={busy} onChange={(event) => setPrivacy(event.target.checked)}>{t('polish.iAgreeTo')}<a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{t('polish.privacyPolicy')}</a></Checkbox></div>}
+    {register && <div className="space-y-2"><Checkbox aria-label={t('polish.iAgreeToTheTermsOfService')} required checked={terms} disabled={busy} onChange={(event) => setTerms(event.target.checked)}>{t('polish.iAgreeTo')}<a href={publicLanguageHref('/legal/terms', i18n.language)} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{t('polish.termsOfService')}</a></Checkbox><Checkbox aria-label={t('polish.iAgreeToThePrivacyPolicy')} required checked={privacy} disabled={busy} onChange={(event) => setPrivacy(event.target.checked)}>{t('polish.iAgreeTo')}<a href={publicLanguageHref('/legal/privacy', i18n.language)} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{t('polish.privacyPolicy')}</a></Checkbox></div>}
     {enabled && <Turnstile key={attempt} siteKey={config.turnstile.site_key} action={register ? config.turnstile.register_action : 'reset_password'} onToken={onToken} onError={onError} />}
     {enabled && captchaError && <><Notice tone="error">{t('polish.humanVerificationFailedPleaseTryAgain')}</Notice><Button onClick={resetCaptcha}>{t('polish.retryVerification')}</Button></>}
     {enabled && captchaError ? null : invalid ? <Notice tone="error">{invalid}</Notice> : action.error != null ? <AccountError error={action.error} /> : <EmailCodeNotice mails={[mail]} />}

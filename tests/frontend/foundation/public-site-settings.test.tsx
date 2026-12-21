@@ -26,13 +26,14 @@ afterAll(() => server.close())
 function mount(path = '/', language: Language = 'zh-CN') {
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [path] }) })
   const client = createQueryClient()
-  render(
+  const view = render(
     <StrictMode>
       <AppProviders i18n={createI18n(language)} queryClient={client}>
         <RouterProvider router={router} context={{ queryClient: client }} />
       </AppProviders>
     </StrictMode>,
   )
+  return { ...view, router }
 }
 
 function mockConfig(config: Partial<Config>) {
@@ -82,7 +83,7 @@ it('renders translated footer labels, descriptions and safe links in backend ord
     item('notice', '维护安排', 'Maintenance', null, { zh_CN: '周日上午', en: '' }),
     item('unsafe', '无效链接', 'Invalid link', 'javascript:alert(1)'),
   ] })
-  mount('/', 'en')
+  mount('/?lang=en', 'en')
   const footer = within(await screen.findByRole('contentinfo'))
   expect(footer.getAllByRole('listitem').map((entry) => entry.textContent)).toEqual([
     '帮助中心 <b>Service hours</b> ', 'Service status', 'Email support', 'Maintenance周日上午', 'Invalid link',
@@ -107,7 +108,7 @@ it('preserves the original English footer description', async () => {
     id: 'support', label: { zh_CN: '客服', en: 'Support' }, url: null, enabled: true, sort: 0,
     text: { zh_CN: '中文说明', en },
   }] })
-  mount('/', 'en')
+  mount('/?lang=en', 'en')
   const footer = within(await screen.findByRole('contentinfo'))
   expect(footer.getByText('First line Second line', { selector: 'p' }).textContent).toBe(en)
 })
@@ -117,7 +118,7 @@ it.each(['', ' \n\t '])('falls back to Chinese when the English footer descripti
     id: 'support', label: { zh_CN: '客服', en: 'Support' }, url: null, enabled: true, sort: 0,
     text: { zh_CN: '第一行\n第二行', en },
   }] })
-  mount('/', 'en')
+  mount('/?lang=en', 'en')
   const footer = within(await screen.findByRole('contentinfo'))
   const description = footer.getByText('第一行 第二行')
   expect(description).toHaveTextContent('第一行\n第二行', { normalizeWhitespace: false })
@@ -202,4 +203,25 @@ it('discards a cached snapshot when the forced read fails without an active obse
   mockConfig({ site_name: 'After the write' })
   await expect(refreshPublicConfig(client)).resolves.toMatchObject({ site_name: 'After the write' })
   expect(client.getQueryData(publicConfigQuery.queryKey)).toMatchObject({ site_name: 'After the write' })
+})
+
+it('uses the public URL language and preserves server SEO while clearing it on private navigation', async () => {
+  document.head.insertAdjacentHTML('beforeend', '<title data-seo>English SEO</title><link data-seo rel="canonical" href="https://pay.example.test/?lang=en"><meta data-seo name="description" content="Server description">')
+  document.documentElement.setAttribute('data-seo-language', 'true')
+  try {
+    const { router, unmount } = mount('/?lang=en', 'zh-CN')
+    expect(await screen.findByRole('heading', { name: 'Collect with your own payment codes, and know exactly what arrived' })).toBeVisible()
+    expect(document.querySelector('title[data-seo]')?.textContent).toBe('English SEO')
+    expect(document.querySelector('link[rel=canonical]')).toHaveAttribute('href', 'https://pay.example.test/?lang=en')
+    await router.navigate({ to: '/login' })
+    await waitFor(() => expect(document.querySelector('link[rel=canonical]')).toBeNull())
+    expect(document.querySelector('meta[name=robots]')).toHaveAttribute('content', 'noindex, nofollow')
+    router.history.back()
+    expect(await screen.findByRole('heading', { name: 'Collect with your own payment codes, and know exactly what arrived' })).toBeVisible()
+    expect(document.querySelector('link[rel=canonical]')).toHaveAttribute('href', 'https://pay.example.test/?lang=en')
+    unmount()
+  } finally {
+    document.querySelectorAll('[data-seo]').forEach((tag) => tag.remove())
+    document.documentElement.removeAttribute('data-seo-language')
+  }
 })

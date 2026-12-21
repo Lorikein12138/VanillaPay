@@ -1079,6 +1079,7 @@
       "announcements": "公告",
       "purchases": "购买记录",
       "settings": "系统设置",
+      "seo": "SEO 设置",
       "auditLogs": "审计日志"
     },
     "features": {
@@ -1118,6 +1119,23 @@
     }
   },
   "consoleSettings": {
+    "seoDescription": "管理首页搜索和分享时使用的标题、描述、规范网址及封面。",
+    "seoTitle_zh_CN": "中文标题",
+    "seoTitle_en": "英文标题",
+    "seoDescription_zh_CN": "中文描述",
+    "seoDescription_en": "英文描述",
+    "seoTitleHint": "最多 120 个字符，留空使用站点名称。",
+    "seoDescriptionHint": "最多 500 个字符，默认首页留空时使用平台简介。",
+    "seoOrigin": "规范站点网址",
+    "seoOriginHint": "HTTPS 站点地址，不含路径、查询或片段。留空使用应用公共地址。",
+    "seoOriginFallback": "应用公共地址",
+    "seoCover": "分享封面",
+    "seoCoverPending": "PNG 或 JPEG，最多 5 MB，宽高不超过 4096 像素。留空使用站点标识或默认图标。上传后保存生效。",
+    "removeSeoCover": "移除封面",
+    "undoSeoCover": "撤销封面修改",
+    "seoPreview": "搜索和分享预览",
+    "seoDefaultDescription_zh_CN": "{{name}} 是自托管的个人收款系统，支持易支付协议兼容、自动匹配收款通知和订单管理。",
+    "seoDefaultDescription_en": "{{name}} is a self-hosted personal payment collection system with EPay protocol compatibility, automatic receipt matching and order management.",
     "riskIpLimit": "单 IP 日下单上限",
     "riskIpLimitHint": "按上海自然日统计全平台外部订单。填 0 关闭限制。",
     "riskIpBlacklist": "IP 黑名单",
@@ -1132,6 +1150,7 @@
     "leave": "放弃修改并离开",
     "groupsLabel": "设置分组",
     "groups": {
+      "seo": "首页元数据",
       "risk": "风控",
       "site": "站点信息",
       "home": "首页",
@@ -1146,6 +1165,7 @@
     "versionConflict": "设置已被其他管理员更新。以下是最新内容，请核对后再保存。",
     "reviewLatest": "我已查看最新内容",
     "saved": {
+      "seo": "SEO 设置已保存。",
       "risk": "已保存风控设置。",
       "site": "站点信息已保存。",
       "home": "首页设置已保存。",
@@ -1157,6 +1177,7 @@
     },
     "paymentSavedAffected": "收款限制已保存，{{count}} 个商户的收款设置已按新范围调整。",
     "save": {
+      "seo": "保存 SEO 设置",
       "risk": "保存风控设置",
       "site": "保存站点信息",
       "home": "保存首页设置",
@@ -1271,6 +1292,9 @@
     "disabled": "未启用",
     "secretConfiguredShort": "已配置",
     "errors": {
+      "seo_title": "标题不能超过 120 个字符。",
+      "seo_description": "描述不能超过 500 个字符。",
+      "seo_origin": "请输入有效的 HTTPS 站点地址，不含路径、查询或片段。",
       "risk_ip_limit": "请输入 0 至 2,147,483,647 之间的整数。",
       "risk_ip_blacklist": "请输入最多 500 条有效的 IPv4、IPv6 或 CIDR。",
       "risk_name_words": "请输入最多 200 个屏蔽词，每条 1–50 字。",

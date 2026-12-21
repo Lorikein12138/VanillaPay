@@ -9,7 +9,7 @@ import { FormActions } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
 import { Card, Page, PageHeader, SectionHeader } from '@/components/ui/layout'
 import { AccountError } from '@/features/auth/account-shared'
-import { settingsGroups, type SettingsGroup } from './settings-data'
+import { settingsGroups, systemSettingsGroups, type SettingsGroup, type SystemSettingsGroup } from './settings-data'
 import { SettingsForms } from './settings/SettingsForms'
 import { LatestSettings } from './settings/LatestSettings'
 import { MailTestCard } from './settings/MailForm'
@@ -22,34 +22,37 @@ export function ConsoleSettingsPage({
   onGroupChange,
 }: {
   group: SettingsGroup
-  onGroupChange: (group: SettingsGroup) => void
+  onGroupChange?: (group: SystemSettingsGroup) => void
 }) {
   const { t } = useTranslation()
   const editor = useSettingsEditor(group)
   const { settings, drafts, busy, conflict, saved } = editor
   const [uploading, setUploading] = useState(false)
   const dirty = settingsGroups.some((key) => drafts[key])
+  const standalone = group === 'seo'
+  const path = standalone ? '/console/seo' : '/console/settings'
+  const title = t(standalone ? 'console.nav.seo' : 'console.nav.settings')
   useBlocker({
     shouldBlockFn: ({ current, next }) =>
-      busy && current.pathname === '/console/settings' && next.pathname === current.pathname,
+      busy && current.pathname === path && next.pathname === current.pathname,
     enableBeforeUnload: false,
   })
   const blocker = useBlocker({
-    shouldBlockFn: ({ next }) => next.pathname !== '/console/settings' && dirty,
+    shouldBlockFn: ({ next }) => next.pathname !== path && dirty,
     enableBeforeUnload: dirty,
     withResolver: true,
   })
 
-  function selectGroup(next: SettingsGroup) {
+  function selectGroup(next: SystemSettingsGroup) {
     if (busy || next === group) return
     editor.clearErrors()
-    onGroupChange(next)
+    onGroupChange?.(next)
   }
 
   if (!settings) {
     return (
       <Page>
-        <PageHeader title={t('console.nav.settings')} />
+        <PageHeader title={title} />
         {editor.queryError ? <AccountError error={editor.queryError} /> : <Card>{t('auth.loading')}</Card>}
       </Page>
     )
@@ -57,7 +60,7 @@ export function ConsoleSettingsPage({
   const groupLabel = (key: SettingsGroup) => t(`consoleSettings.groups.${label(key)}`)
   return (
     <Page>
-      <PageHeader title={t('console.nav.settings')} description={t('consoleSettings.description')} />
+      <PageHeader title={title} description={t(standalone ? 'consoleSettings.seoDescription' : 'consoleSettings.description')} />
       {saved && (
         <Notice tone="success" onDismiss={editor.dismissSaved}>
           {saved.group === 'payment' && saved.affected > 0
@@ -65,9 +68,9 @@ export function ConsoleSettingsPage({
             : t(`consoleSettings.saved.${saved.group}`)}
         </Notice>
       )}
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label={t('consoleSettings.groupsLabel')} className="hidden min-w-0 flex-col gap-0.5 lg:flex">
-          {settingsGroups.map((key) => (
+      <div className={standalone ? 'grid min-w-0 gap-5' : 'grid min-w-0 gap-5 lg:grid-cols-[220px_minmax(0,1fr)]'}>
+        {!standalone && <nav aria-label={t('consoleSettings.groupsLabel')} className="hidden min-w-0 flex-col gap-0.5 lg:flex">
+          {systemSettingsGroups.map((key) => (
             <button
               key={key}
               type="button"
@@ -87,23 +90,23 @@ export function ConsoleSettingsPage({
               )}
             </button>
           ))}
-        </nav>
+        </nav>}
         <div className="flex min-w-0 flex-col gap-5">
-          <div className="lg:hidden">
+          {!standalone && <div className="lg:hidden">
             <Select
               aria-label={t('consoleSettings.groupsLabel')}
               value={group}
               disabled={busy}
-              onValueChange={(next) => selectGroup(next as SettingsGroup)}
+              onValueChange={(next) => selectGroup(next as SystemSettingsGroup)}
             >
-              {settingsGroups.map((key) => (
+              {systemSettingsGroups.map((key) => (
                 <SelectOption key={key} value={key}>
                   {groupLabel(key)}
                   {drafts[key] ? ` · ${t('consoleSettings.unsaved')}` : ''}
                 </SelectOption>
               ))}
             </Select>
-          </div>
+          </div>}
           <Card>
             <SectionHeader title={groupLabel(group)} />
             {editor.refreshFailed && (
@@ -140,7 +143,7 @@ export function ConsoleSettingsPage({
                 <Button
                   variant="primary"
                   loading={busy}
-                  disabled={busy || conflict || editor.refreshFailed || (group === 'site' && uploading) || (editor.canVerify && !editor.proofToken)}
+                  disabled={busy || conflict || editor.refreshFailed || ((group === 'site' || standalone) && uploading) || (editor.canVerify && !editor.proofToken)}
                   onClick={() => void editor.save()}
                 >
                   {t(`consoleSettings.save.${label(group)}`)}

@@ -25,6 +25,7 @@ vi.mock('@/features/auth/Turnstile', () => ({
 type S = components['schemas']
 const settings: S['Settings'] = {
   version: 12,
+  seo: { title: { zh_CN: '', en: '' }, description: { zh_CN: '', en: '' }, canonical_origin: '', cover_asset_id: null },
   site: { site_name: 'VanillaPay', logo_asset_id: null, favicon_asset_id: null },
   home: { mode: 'default', html: null, url: null },
   footer_legal: { items: [], terms: { zh_CN: '服务条款', en: '' }, privacy: { zh_CN: '隐私政策', en: '' } },
@@ -169,6 +170,49 @@ function mount(path = '/console/settings') {
 }
 
 describe('console settings page', () => {
+  it('edits SEO in its own navigation page and saves both languages', async () => {
+    const bodies = recordSaves()
+    mount('/console/seo')
+    expect(await screen.findByRole('heading', { name: 'SEO 设置' })).toBeVisible()
+    expect(screen.queryByRole('navigation', { name: '设置分组' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('中文标题'), { target: { value: '收款服务' } })
+    fireEvent.change(screen.getByLabelText('英文标题'), { target: { value: 'Payment service' } })
+    fireEvent.change(screen.getByLabelText('中文描述'), { target: { value: '自动收款' } })
+    fireEvent.change(screen.getByLabelText('英文描述'), { target: { value: 'Automatic collection' } })
+    fireEvent.change(screen.getByLabelText('规范站点网址'), { target: { value: 'https://pay.example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存 SEO 设置' }))
+    expect(await screen.findByText('SEO 设置已保存。')).toBeVisible()
+    expect(bodies).toEqual([{ expected_version: 12, value: {
+      title: { zh_CN: '收款服务', en: 'Payment service' },
+      description: { zh_CN: '自动收款', en: 'Automatic collection' },
+      canonical_origin: 'https://pay.example.test', cover_asset_id: null,
+    } }])
+  })
+
+  it('shows the latest SEO version and preserves edits after acknowledgment', async () => {
+    const actor = userEvent.setup()
+    const bodies: S['SettingsUpdateGroup'][] = []
+    server.use(http.put('*/api/v1/console/settings/seo', async ({ request }) => {
+      const body = await request.json() as S['SettingsUpdateGroup']
+      bodies.push(body)
+      if (bodies.length === 1) {
+        current.version++
+        current.seo.description.en = 'Latest description'
+        return conflictResponse()
+      }
+      return saveResponse('seo', body)
+    }))
+    mount('/console/seo')
+    fireEvent.change(await screen.findByLabelText('中文标题'), { target: { value: '草稿' } })
+    const save = screen.getByRole('button', { name: '保存 SEO 设置' })
+    await actor.click(save)
+    await screen.findByText('Latest description')
+    expect(save).toBeDisabled()
+    await actor.click(screen.getByRole('checkbox'))
+    await actor.click(save)
+    await screen.findByText('SEO 设置已保存。')
+    expect(bodies[1]?.value).toMatchObject({ title: { zh_CN: '草稿' }, description: { en: 'Latest description' } })
+  })
   it.each([
     ['site', '保存站点信息', '站点信息已保存。'],
     ['home', '保存首页设置', '首页设置已保存。'],

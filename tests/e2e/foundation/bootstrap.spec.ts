@@ -54,7 +54,7 @@ test.describe('foundation bootstrap', () => {
     expect(requests.external(new URL(baseURL ?? '').origin)).toEqual([])
   })
 
-  test('unknown path shows 404 without the home chunk and returns home in place', async ({ page }) => {
+  test('unknown path shows 404 without the home chunk and requests the canonical home document', async ({ page }) => {
     const requests = trackRequests(page)
     await page.goto('/no-such-page')
 
@@ -71,8 +71,8 @@ test.describe('foundation bootstrap', () => {
     await expect(page.getByRole('heading', { level: 1, name: zhTitle })).toBeVisible()
     expect(new URL(page.url()).pathname).toBe('/')
     expect(requests.homeChunks()).toHaveLength(1)
-    expect(requests.documents()).toHaveLength(1)
-    await expectSameDocument(page)
+    expect(requests.documents()).toHaveLength(2)
+    await expect(page.locator('html')).not.toHaveAttribute('data-e2e-document', 'kept')
   })
 
   test('route error state replaces the page when the home chunk cannot load', async ({ page }) => {
@@ -85,7 +85,7 @@ test.describe('foundation bootstrap', () => {
     await expect(page.getByRole('heading', { level: 1, name: zhTitle })).toHaveCount(0)
   })
 
-  test('top bar switches language and theme without reloading and remembers both', async ({ page }) => {
+  test('top bar requests a localized public document and switches theme in place', async ({ page }) => {
     const requests = trackRequests(page)
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1, name: zhTitle })).toBeVisible()
@@ -94,6 +94,9 @@ test.describe('foundation bootstrap', () => {
     await chooseMenu(page, '语言', 'English')
     await expect(page.getByRole('heading', { level: 1, name: enTitle })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(page).toHaveURL(/\/\?lang=en$/)
+    await expect(page.locator('html')).not.toHaveAttribute('data-e2e-document', 'kept')
+    await markDocument(page)
 
     for (const [label, value] of [
       ['Dark', 'dark'],
@@ -108,7 +111,7 @@ test.describe('foundation bootstrap', () => {
     await chooseMenu(page, 'Theme', 'Dark')
 
     await expectSameDocument(page)
-    expect(requests.documents()).toHaveLength(1)
+    expect(requests.documents()).toHaveLength(2)
 
     await page.reload()
     await expect(page.getByRole('heading', { level: 1, name: enTitle })).toBeVisible()
@@ -139,7 +142,7 @@ test.describe('foundation bootstrap', () => {
     for (const language of ['zh-CN', 'en'] as const) {
       await page.addInitScript((value) => localStorage.setItem('vp-language', value), language)
       for (const path of ['/', '/no-such-page']) {
-        await page.goto(path)
+        await page.goto(path === '/' && language === 'en' ? '/?lang=en' : path)
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
         await expect(page.locator('html')).toHaveAttribute('lang', language)
         await expectNoHorizontalOverflow(page)
@@ -149,7 +152,7 @@ test.describe('foundation bootstrap', () => {
 
   test('english pages show no untranslated keys or chinese copy', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('vp-language', 'en'))
-    for (const path of ['/', '/no-such-page']) {
+    for (const path of ['/?lang=en', '/no-such-page']) {
       await page.goto(path)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       const text = await page.locator('body').innerText()

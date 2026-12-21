@@ -30,8 +30,30 @@ export function storeLanguage(language: Language): void {
   }
 }
 
+export function publicPageLanguage(path: string, search: string): Language | undefined {
+  const normalized = path.replace(/\/+$/, '') || '/'
+  if (!['/', '/legal/terms', '/legal/privacy'].includes(normalized)) return undefined
+  return new URLSearchParams(search).get('lang') === 'en' ? 'en' : 'zh-CN'
+}
+
+export function publicLanguageSearch(language: string): { lang?: 'en' } {
+  return language === 'en' ? { lang: 'en' } : {}
+}
+
+export function publicLanguageHref(path: string, language: string): string {
+  return path + (language === 'en' ? '?lang=en' : '')
+}
+
+// A server-rendered document owns its SEO metadata. Public links request the
+// corresponding document rather than reconstructing those tags in the browser.
+export function hasServerSEO() {
+  return !!document.querySelector('title[data-seo]')
+}
+
 /** Creates an isolated i18next instance so each app mount owns its language state. */
-export function createI18n(language: Language = readStoredLanguage()): I18n {
+export function createI18n(language: Language = document.documentElement.hasAttribute('data-seo-language')
+  ? document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
+  : readStoredLanguage()): I18n {
   const instance = i18next.createInstance()
   instance.on('languageChanged', (lng) => {
     document.documentElement.lang = lng

@@ -14,6 +14,7 @@ import { centsToYuan, yuanToCents } from '@/features/merchant/collection-data'
 const settings: Settings = {
   version: 9,
   site: { site_name: 'VanillaPay', logo_asset_id: null, favicon_asset_id: null },
+  seo: { title: { zh_CN: '', en: '' }, description: { zh_CN: '', en: '' }, canonical_origin: '', cover_asset_id: null },
   home: { mode: 'default', html: null, url: null },
   footer_legal: { items: [], terms: { zh_CN: '条款', en: '' }, privacy: { zh_CN: '隐私', en: '' } },
   mail: {

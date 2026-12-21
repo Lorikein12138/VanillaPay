@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ErrorState } from '@/components/ErrorState'
 import { SiteIcons, SiteTitle } from '@/components/SiteBrand'
 import { TopBar } from '@/components/TopBar'
+import { hasServerSEO, publicLanguageSearch } from '@/lib/i18n'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient; hasMountedPortal: () => boolean }>()({
   component: Root,
@@ -13,14 +14,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; hasM
 
 function Root() {
   const checkout = useMatch({ from: '/pay/$tradeNo', shouldThrow: false })
-  return <>{!checkout && <><SiteTitle /><SiteIcons /></>}<Outlet /></>
+  return <><SiteTitle checkout={!!checkout} />{!checkout && <SiteIcons />}<Outlet /></>
 }
 
 const actionClass =
   'inline-flex h-11 items-center rounded-control bg-primary px-5 text-label font-[460] text-primary-fg transition-colors hover:bg-primary-hover'
 
 function NotFound() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   return (
     <>
       <TopBar />
@@ -30,7 +31,7 @@ function NotFound() {
           title={t('notFound.title')}
           body={t('notFound.body')}
           action={
-            <Link to="/" className={actionClass}>
+            <Link to="/" search={publicLanguageSearch(i18n.language)} reloadDocument={hasServerSEO()} className={actionClass}>
               {t('common.backHome')}
             </Link>
           }

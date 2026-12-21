@@ -35,6 +35,7 @@ import { Route as ConsoleMerchantsRouteImport } from './routes/console.merchants
 import { Route as ConsoleOrdersRouteImport } from './routes/console.orders'
 import { Route as ConsolePlansRouteImport } from './routes/console.plans'
 import { Route as ConsolePurchasesRouteImport } from './routes/console.purchases'
+import { Route as ConsoleSeoRouteImport } from './routes/console.seo'
 import { Route as ConsoleSettingsRouteImport } from './routes/console.settings'
 import { Route as ConsoleLoginRouteImport } from './routes/console_.login'
 import { Route as ConsoleRecoveryRouteImport } from './routes/console_.recovery'
@@ -196,6 +197,11 @@ const ConsolePurchasesRoute = ConsolePurchasesRouteImport.update({
 } as any).lazy(() =>
   import('./routes/console.purchases.lazy').then((d) => d.Route),
 )
+const ConsoleSeoRoute = ConsoleSeoRouteImport.update({
+  id: '/seo',
+  path: '/seo',
+  getParentRoute: () => ConsoleRoute,
+} as any).lazy(() => import('./routes/console.seo.lazy').then((d) => d.Route))
 const ConsoleSettingsRoute = ConsoleSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -302,6 +308,7 @@ export interface FileRoutesByFullPath {
   '/console/orders': typeof ConsoleOrdersRouteWithChildren
   '/console/plans': typeof ConsolePlansRoute
   '/console/purchases': typeof ConsolePurchasesRoute
+  '/console/seo': typeof ConsoleSeoRoute
   '/console/settings': typeof ConsoleSettingsRoute
   '/console/login': typeof ConsoleLoginRoute
   '/console/recovery': typeof ConsoleRecoveryRoute
@@ -338,6 +345,7 @@ export interface FileRoutesByTo {
   '/console/audit-logs': typeof ConsoleAuditLogsRoute
   '/console/plans': typeof ConsolePlansRoute
   '/console/purchases': typeof ConsolePurchasesRoute
+  '/console/seo': typeof ConsoleSeoRoute
   '/console/settings': typeof ConsoleSettingsRoute
   '/console/login': typeof ConsoleLoginRoute
   '/console/recovery': typeof ConsoleRecoveryRoute
@@ -381,6 +389,7 @@ export interface FileRoutesById {
   '/console/orders': typeof ConsoleOrdersRouteWithChildren
   '/console/plans': typeof ConsolePlansRoute
   '/console/purchases': typeof ConsolePurchasesRoute
+  '/console/seo': typeof ConsoleSeoRoute
   '/console/settings': typeof ConsoleSettingsRoute
   '/console_/login': typeof ConsoleLoginRoute
   '/console_/recovery': typeof ConsoleRecoveryRoute
@@ -424,6 +433,7 @@ export interface FileRouteTypes {
     | '/console/orders'
     | '/console/plans'
     | '/console/purchases'
+    | '/console/seo'
     | '/console/settings'
     | '/console/login'
     | '/console/recovery'
@@ -460,6 +470,7 @@ export interface FileRouteTypes {
     | '/console/audit-logs'
     | '/console/plans'
     | '/console/purchases'
+    | '/console/seo'
     | '/console/settings'
     | '/console/login'
     | '/console/recovery'
@@ -502,6 +513,7 @@ export interface FileRouteTypes {
     | '/console/orders'
     | '/console/plans'
     | '/console/purchases'
+    | '/console/seo'
     | '/console/settings'
     | '/console_/login'
     | '/console_/recovery'
@@ -717,6 +729,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsolePurchasesRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/seo': {
+      id: '/console/seo'
+      path: '/seo'
+      fullPath: '/console/seo'
+      preLoaderRoute: typeof ConsoleSeoRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/settings': {
       id: '/console/settings'
       path: '/settings'
@@ -914,6 +933,7 @@ interface ConsoleRouteChildren {
   ConsoleOrdersRoute: typeof ConsoleOrdersRouteWithChildren
   ConsolePlansRoute: typeof ConsolePlansRoute
   ConsolePurchasesRoute: typeof ConsolePurchasesRoute
+  ConsoleSeoRoute: typeof ConsoleSeoRoute
   ConsoleSettingsRoute: typeof ConsoleSettingsRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
 }
@@ -927,6 +947,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleOrdersRoute: ConsoleOrdersRouteWithChildren,
   ConsolePlansRoute: ConsolePlansRoute,
   ConsolePurchasesRoute: ConsolePurchasesRoute,
+  ConsoleSeoRoute: ConsoleSeoRoute,
   ConsoleSettingsRoute: ConsoleSettingsRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,
 }
