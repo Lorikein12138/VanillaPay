@@ -30,10 +30,21 @@ export function storeLanguage(language: Language): void {
   }
 }
 
+// Go URL.Query ignores individual fields with malformed percent escapes or
+// literal semicolons. Its Get method returns the first remaining value.
+export function publicLanguageParam(search: string): string | null {
+  for (const field of search.replace(/^\?/, '').split('&')) {
+    if (field.includes(';') || /%(?![0-9a-f]{2})/i.test(field)) continue
+    const lang = new URLSearchParams('?' + field).get('lang')
+    if (lang !== null) return lang
+  }
+  return null
+}
+
 export function publicPageLanguage(path: string, search: string): Language | undefined {
   const normalized = path.replace(/\/+$/, '') || '/'
   if (!['/', '/legal/terms', '/legal/privacy'].includes(normalized)) return undefined
-  return new URLSearchParams(search).get('lang') === 'en' ? 'en' : 'zh-CN'
+  return publicLanguageParam(search) === 'en' ? 'en' : 'zh-CN'
 }
 
 export function publicLanguageSearch(language: string): { lang?: 'en' } {

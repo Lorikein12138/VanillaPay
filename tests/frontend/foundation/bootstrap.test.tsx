@@ -32,6 +32,33 @@ function renderApp(path = '/') {
 }
 
 describe('foundation bootstrap', () => {
+  it.each([
+    ['lang=en&lang=zh-CN', 'en', 'en'],
+    ['lang=zh-CN&lang=en', 'zh-CN', 'zh-CN'],
+    ['lang=%22en%22', '"en"', 'zh-CN'],
+    ['lang=EN', 'EN', 'zh-CN'],
+    ['lang=%65n', 'en', 'en'],
+    ['lang=&lang=en', '', 'zh-CN'],
+    ['lang=%ZZ&lang=en', 'en', 'en'],
+    ['lang=en;foo=1&lang=en', 'en', 'en'],
+    ['lang=zh-CN;foo=1&lang=en', 'en', 'en'],
+    ['lang=en;foo=1', null, 'zh-CN'],
+    ['lang=%FF&lang=en', '\uFFFD', 'zh-CN'],
+  ] as const)('preserves the first valid lang value in %s', async (search, first, language) => {
+    const { router } = renderApp('/?' + search + '&query=001&merchant_id=9223372036854775807&limit=12')
+    expect(await screen.findByRole('heading', { name: language === 'en' ? enTitle : zhTitle })).toBeVisible()
+    expect(document.documentElement.lang).toBe(language)
+    expect(router.state.location.search.lang ?? null).toBe(first)
+    expect(new URLSearchParams(router.state.location.searchStr).get('lang')).toBe(first)
+    expect(router.state.location.search).toMatchObject({ query: '001', merchant_id: '9223372036854775807', limit: 12 })
+  })
+
+  it('does not interpret a literal question mark in the lang key as the query delimiter', async () => {
+    const { router } = renderApp('/??lang=en')
+    expect(await screen.findByRole('heading', { name: zhTitle })).toBeVisible()
+    expect(router.state.location.search.lang).toBeUndefined()
+  })
+
   it('renders the lazy home page in zh-CN with language and theme controls', async () => {
     const user = userEvent.setup()
     renderApp('/')
