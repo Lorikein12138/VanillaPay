@@ -66,17 +66,23 @@ func canonicalPath(path string) string {
 	if path == "" || path == "/index.html" {
 		return "/"
 	}
+	// The router matches static segments without case sensitivity, while
+	// the legal route validates the original dynamic kind.
+	if section, kind, ok := strings.Cut(strings.TrimPrefix(path, "/"), "/"); ok && strings.EqualFold(section, "legal") && (kind == "terms" || kind == "privacy") {
+		return "/legal/" + kind
+	}
 	return path
 }
 
 func knownPrivatePage(p string) bool {
-	switch p {
+	switch strings.ToLower(p) {
 	case "/login", "/register", "/reset-password", "/dashboard", "/subscription", "/registration-review", "/orders", "/notifications", "/integration", "/devices", "/codes", "/banned", "/account", "/account/logs",
 		"/console", "/console/setup", "/console/recovery", "/console/login", "/console/settings", "/console/seo", "/console/purchases", "/console/plans", "/console/orders", "/console/merchants", "/console/audit-logs", "/console/announcements", "/console/account":
 		return true
 	}
-	for _, prefix := range []string{"/orders/", "/pay/", "/console/orders/", "/console/merchants/"} {
-		if rest, ok := strings.CutPrefix(p, prefix); ok && rest != "" && !strings.Contains(rest, "/") {
+	if last := strings.LastIndex(p, "/"); last > 0 && last < len(p)-1 {
+		switch strings.ToLower(p[:last]) {
+		case "/orders", "/pay", "/console/orders", "/console/merchants":
 			return true
 		}
 	}
@@ -211,8 +217,9 @@ func (m pageMetadata) markup(origin, p string) string {
 func (h seoHandler) index(w http.ResponseWriter, r *http.Request, body []byte) {
 	p := canonicalPath(r.URL.Path)
 	lang := requestLanguage(r)
-	if strings.TrimRight(r.URL.Path, "/") == "/index.html" {
-		http.Redirect(w, r, pageURL("", "/", lang), http.StatusMovedPermanently)
+	requestPath := strings.TrimRight(r.URL.Path, "/")
+	if requestPath == "/index.html" || (p != "/" && isPublicPage(p) && p != requestPath) {
+		http.Redirect(w, r, pageURL("", p, lang), http.StatusMovedPermanently)
 		return
 	}
 	status := http.StatusOK

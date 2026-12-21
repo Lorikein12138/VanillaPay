@@ -66,9 +66,9 @@ func TestHTTP_SEOSettingsAndIndex(t *testing.T) {
 	if r := raw(http.MethodGet, "/"); strings.Contains(r.Body.String(), "<script>alert(1)</script>") || !strings.Contains(r.Body.String(), "application/ld+json") {
 		t.Fatalf("HTML or JSON-LD escaping failed: %s", r.Body.String())
 	}
-	for _, path := range []string{"/dashboard", "/orders/known-trade", "/console/merchants/42", "/pay/trade", "/console/seo"} {
+	for _, path := range []string{"/dashboard", "/orders/known-trade", "/console/merchants/42", "/pay/trade", "/console/seo", "/LOGIN", "/Console/SEO", "/ORDERS/TradeABC", "/CONSOLE/Merchants/MerchantABC", "/PAY/TradeABC"} {
 		r := raw(http.MethodGet, path)
-		if r.Code != 200 || r.Header().Get("X-Robots-Tag") != "noindex, nofollow" || strings.Contains(r.Body.String(), "og:title") {
+		if r.Code != 200 || r.Header().Get("X-Robots-Tag") != "noindex, nofollow" || r.Header().Get("Location") != "" || strings.Contains(r.Body.String(), "og:title") {
 			t.Errorf("private %s status=%d, headers=%v", path, r.Code, r.Header())
 		}
 	}
@@ -90,6 +90,15 @@ func TestHTTP_SEOSettingsAndIndex(t *testing.T) {
 		t.Fatalf("unpublished legal %d", r.Code)
 	}
 	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "footer_legal", map[string]any{"items": []any{}, "terms": map[string]string{"zh_CN": "条款 & <safe>", "en": ""}, "privacy": map[string]string{"zh_CN": "隐私", "en": "Privacy"}}), 200, "")
+	if r := raw(http.MethodGet, "/LEGAL/privacy?lang=en&utm_source=tracking"); r.Code != 301 || r.Header().Get("Location") != "/legal/privacy?lang=en" {
+		t.Fatalf("case variant of legal page: status=%d location=%q", r.Code, r.Header().Get("Location"))
+	}
+	if r := raw(http.MethodGet, "/legal/privacy?lang=en"); r.Code != 200 || !strings.Contains(r.Body.String(), "https://canonical.example.test/legal/privacy?lang=en") {
+		t.Fatalf("canonical legal page: status=%d", r.Code)
+	}
+	if r := raw(http.MethodGet, "/LEGAL/PRIVACY?lang=en"); r.Code != 404 || r.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("invalid case of dynamic legal kind: status=%d", r.Code)
+	}
 	if r := raw(http.MethodGet, "/legal/terms?lang=en"); r.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
 		t.Fatalf("untranslated terms header = %s", r.Header().Get("X-Robots-Tag"))
 	}
