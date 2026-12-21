@@ -48,7 +48,7 @@ func normalizeOrigin(raw string, allowHTTP bool) (string, bool) {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") || (u.Path != "" && u.Path != "/") || (u.RawPath != "" && u.RawPath != "/") || strings.HasSuffix(u.Host, ":") {
 		return "", false
 	}
-	if u.Scheme != "https" && !(allowHTTP && u.Scheme == "http") {
+	if u.Scheme != "https" && (!allowHTTP || u.Scheme != "http") {
 		return "", false
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))

@@ -133,7 +133,7 @@ test('initializes once, enters the shared overview and captures the responsive s
   await shots(page, 'drawer', true, true)
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(page.getByRole('navigation', { name: '管理控制台' }).getByRole('link')).toHaveText([
-    '概览', '商户', '订单', '套餐', '公告', '购买记录', '系统设置', '审计日志',
+    '概览', '商户', '订单', '套餐', '公告', '购买记录', '系统设置', 'SEO 设置', '审计日志',
   ])
   await control(page, '退出登录')
   await expect(page).toHaveURL(/\/console\/login$/)
