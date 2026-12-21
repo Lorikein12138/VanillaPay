@@ -90,7 +90,7 @@ func testOutTradeRune(r rune) rune {
 // same way the protocol close action does. The caller holds the merchant lock.
 func (s *Service) closePendingTestOrdersTx(ctx context.Context, tx pgx.Tx, actor platform.Actor, merchantID int64) error {
 	now := s.clock.Now()
-	rows, err := tx.Query(ctx, `UPDATE orders SET status='expired',expire_reason='cancelled',updated_at=$2
+	rows, err := tx.Query(ctx, `UPDATE orders SET status='expired',expire_reason=CASE WHEN expires_at<=$2 THEN 'timeout' ELSE 'cancelled' END,updated_at=$2
 		WHERE merchant_id=$1 AND is_test AND status='pending' RETURNING id,trade_no`, merchantID, now)
 	if err != nil {
 		return err

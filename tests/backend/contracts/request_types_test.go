@@ -106,16 +106,16 @@ func TestOpenAPI_JSONRequestTypes(t *testing.T) {
 					if key == "PUT /console/settings/{group}" {
 						// The HTTP boundary decodes value by path group and recovery role.
 						variants = map[string]any{
-							"SiteGroup":             settings.SiteGroupRequest{},
-							"Home":                  settings.HomeGroupRequest{},
-							"SEOSettings":           settings.SEOSettings{},
-							"SettingsFooterLegal":   settings.FooterLegal{}, // Recurses into FooterItem.Label and FooterItem.Text.
-							"MailSettingsInput":     settings.MailGroupRequest{},
-							"SecuritySettingsInput": settings.SecurityGroupRequest{},    // Includes the optional proof for enabling or changing Turnstile.
-							"RecoverySecurityInput": settings.RecoverySecurityRequest{}, // The one-time recovery session provides its own proof.
-							"SettingsGroupBounds":   settings.GroupBounds{},
-							"PaymentRisk":           platform.PaymentRisk{},
-							"BillingSettingsInput":  settings.BillingGroupRequest{},
+							"SiteGroup":                settings.SiteGroupRequest{},
+							"Home":                     settings.HomeGroupRequest{},
+							"SEOSettings":              settings.SEOSettings{},
+							"SettingsFooterLegal":      settings.FooterLegal{}, // Recurses into FooterItem.Label and FooterItem.Text.
+							"MailSettingsInput":        settings.MailGroupRequest{},
+							"SecuritySettingsInput":    settings.SecurityGroupRequest{},    // Includes the optional proof for enabling or changing Turnstile.
+							"RecoverySecurityInput":    settings.RecoverySecurityRequest{}, // The one-time recovery session provides its own proof.
+							"SettingsGroupBoundsInput": settings.GroupBounds{},
+							"PaymentRisk":              platform.PaymentRisk{},
+							"BillingSettingsInput":     settings.BillingGroupRequest{},
 						}
 					}
 					checkRequestSchema(t, "body", media.Schema, reflect.TypeOf(request), variants)

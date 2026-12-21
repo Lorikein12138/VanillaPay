@@ -221,7 +221,7 @@ func (s *Service) CreateSubscriptionOrderTx(ctx context.Context, tx pgx.Tx, in B
 }
 
 func (s *Service) CancelSubscriptionOrderTx(ctx context.Context, tx pgx.Tx, orderID int64) error {
-	tag, err := tx.Exec(ctx, `UPDATE orders SET status='expired',expire_reason='cancelled',updated_at=$1 WHERE id=$2 AND purpose='subscription' AND status='pending'`, s.clock.Now(), orderID)
+	tag, err := tx.Exec(ctx, `UPDATE orders SET status='expired',expire_reason=CASE WHEN expires_at<=$1 THEN 'timeout' ELSE 'cancelled' END,updated_at=$1 WHERE id=$2 AND purpose='subscription' AND status='pending'`, s.clock.Now(), orderID)
 	if err != nil {
 		return err
 	}
@@ -244,7 +244,9 @@ func (s *Service) selectChannel(ctx context.Context, tradeNo, channel, ip, token
 		return CheckoutDTO{}, apiErr("NOT_FOUND", 404)
 	}
 	var dto CheckoutDTO
+	expired := false
 	err := sqlc.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		expired = false
 		if err := sqlc.LockBusinessRows(ctx, tx, []int64{merchantID}, false); err != nil {
 			return err
 		}
@@ -269,7 +271,8 @@ func (s *Service) selectChannel(ctx context.Context, tradeNo, channel, ip, token
 			if _, err := tx.Exec(ctx, `UPDATE orders SET status='expired',expire_reason='timeout',updated_at=$1 WHERE id=$2`, s.clock.Now(), orderID); err != nil {
 				return err
 			}
-			return apiErr("ORDER_NOT_PAYABLE", 409)
+			expired = true
+			return scheduleReservationRelease(ctx, tx, orderID)
 		}
 		if risk.SiteKey != "" && !s.checkoutVerified(tradeNo, token, expires) {
 			return apiErr("CHECKOUT_VERIFICATION_REQUIRED", 403)
@@ -298,7 +301,7 @@ func (s *Service) selectChannel(ctx context.Context, tradeNo, channel, ip, token
 			direction = *snapshot.MerchantFloatDirection
 		}
 		occupied := map[int64]struct{}{}
-		if _, err := tx.Exec(ctx, `DELETE FROM amount_reservations WHERE merchant_id=$1 AND release_after IS NOT NULL AND release_after<=$2`, merchantID, s.clock.Now()); err != nil {
+		if err := s.reclaimExpiredReservations(ctx, tx, merchantID); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT actual_cents FROM amount_reservations WHERE merchant_id=$1 AND channel=$2 FOR UPDATE`, merchantID, channel)
@@ -337,6 +340,9 @@ func (s *Service) selectChannel(ctx context.Context, tradeNo, channel, ip, token
 		actualValue := value
 		return s.checkoutDTO(ctx, tx, tradeNo, orderID, merchantID, name, product, original, &actualValue, &channel, &asset, allowed, expires, &dto)
 	})
+	if err == nil && expired {
+		return CheckoutDTO{}, apiErr("ORDER_NOT_PAYABLE", 409)
+	}
 	return dto, err
 }
 
@@ -596,14 +602,18 @@ func (s *Service) SupplementIdempotent(ctx context.Context, actor platform.Actor
 }
 
 func (s *Service) ExpirePendingForBannedTx(ctx context.Context, tx pgx.Tx, merchantID int64) (int64, error) {
-	tag, err := tx.Exec(ctx, `UPDATE orders SET status='expired',expire_reason='banned',updated_at=$1 WHERE merchant_id=$2 AND status='pending'`, s.clock.Now(), merchantID)
+	rows, err := tx.Query(ctx, `UPDATE orders SET status='expired',expire_reason=CASE WHEN expires_at<=$1 THEN 'timeout' ELSE 'banned' END,updated_at=$1 WHERE merchant_id=$2 AND status='pending' RETURNING id`, s.clock.Now(), merchantID)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE amount_reservations r SET release_after=o.expires_at+interval '24 hours' FROM orders o WHERE r.order_id=o.id AND o.merchant_id=$1 AND o.status='expired' AND o.expire_reason='banned'`, merchantID); err != nil {
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
 		return 0, err
 	}
-	return tag.RowsAffected(), nil
+	if err := scheduleReservationRelease(ctx, tx, ids...); err != nil {
+		return 0, err
+	}
+	return int64(len(ids)), nil
 }
 
 func (s *Service) ExpireBatch(ctx context.Context, limit int) (int, error) {
@@ -665,14 +675,15 @@ func (s *Service) expireOne(ctx context.Context, trade string) error {
 		if err := sqlc.LockBusinessRows(ctx, tx, []int64{merchantID}, false); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE orders SET status='expired',expire_reason='timeout',updated_at=$1 WHERE trade_no=$2 AND status='pending' AND expires_at<=$1`, s.clock.Now(), trade)
+		var orderID int64
+		err := tx.QueryRow(ctx, `UPDATE orders SET status='expired',expire_reason='timeout',updated_at=$1 WHERE trade_no=$2 AND status='pending' AND expires_at<=$1 RETURNING id`, s.clock.Now(), trade).Scan(&orderID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() > 0 {
-			_, err = tx.Exec(ctx, `UPDATE amount_reservations SET release_after=(SELECT expires_at+interval '24 hours' FROM orders WHERE trade_no=$1) WHERE order_id=(SELECT id FROM orders WHERE trade_no=$1)`, trade)
-		}
-		return err
+		return scheduleReservationRelease(ctx, tx, orderID)
 	})
 }
 
@@ -899,6 +910,9 @@ func (s *Service) markRefundedTx(ctx context.Context, tx pgx.Tx, orderID int64, 
 	if _, err := tx.Exec(ctx, `UPDATE orders SET status='refunded',refunded_at=$1,updated_at=$1 WHERE id=$2`, at, orderID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM amount_reservations WHERE order_id=$1`, orderID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE callback_events SET state='cancelled',next_attempt_at=NULL WHERE order_id=$1 AND state IN ('pending','failed')`, orderID); err != nil {
 		return err
 	}
@@ -1018,7 +1032,7 @@ func (s *Service) reserveAmountTx(ctx context.Context, tx pgx.Tx, merchantID int
 	if snapshot.MerchantFloatDirection != nil {
 		direction = *snapshot.MerchantFloatDirection
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM amount_reservations WHERE merchant_id=$1 AND release_after IS NOT NULL AND release_after<=$2`, merchantID, s.clock.Now()); err != nil {
+	if err := s.reclaimExpiredReservations(ctx, tx, merchantID); err != nil {
 		return 0, 0, err
 	}
 	rows, err := tx.Query(ctx, `SELECT actual_cents FROM amount_reservations WHERE merchant_id=$1 AND channel=$2 FOR UPDATE`, merchantID, channel)

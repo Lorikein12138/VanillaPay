@@ -111,6 +111,7 @@ export function LatestSettings({ group, settings }: { group: SettingsGroup; sett
             row('floatDefault', centsToYuan(value.float_default_cents)),
             row('defaultTtl', value.default_ttl_seconds),
             row('maxTtl', value.max_ttl_seconds),
+            row('amountProtection', value.amount_protection_minutes),
             row('floatDirection', translate(`consoleSettings.${value.float_direction}`)),
           ]}
         />

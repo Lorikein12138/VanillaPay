@@ -117,11 +117,10 @@ func TestDB_FoundationMigrationsAreRepeatableInAnIsolatedSchema(t *testing.T) {
 	}
 	t.Run("V03.B.r01/v01", func(t *testing.T) {
 		var version int64
-		if err := admin.QueryRow(ctx, "SELECT COALESCE(max(version_id),0) FROM "+pgx.Identifier{schema}.Sanitize()+".goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 14 {
-			t.Fatalf("empty isolated schema goose version=%d err=%v, want 14", version, err)
+		if err := admin.QueryRow(ctx, "SELECT COALESCE(max(version_id),0) FROM "+pgx.Identifier{schema}.Sanitize()+".goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 15 {
+			t.Fatalf("empty isolated schema goose version=%d err=%v, want 15", version, err)
 		}
 	})
-
 	migrationDB, err := sql.Open("pgx", schemaURL.String())
 	if err != nil {
 		t.Fatal("open isolated schema for down/up verification")
@@ -310,6 +309,50 @@ func TestDB_FoundationMigrationsAreRepeatableInAnIsolatedSchema(t *testing.T) {
 		err = migrationDB.QueryRowContext(ctx, `SELECT NOT to_jsonb(s) ? 'seo' AND version=55 AND EXISTS(SELECT 1 FROM media_assets WHERE id='legacy-logo') AND NOT EXISTS(SELECT 1 FROM media_assets WHERE id='seo-cover') FROM site_settings s`).Scan(&preserved)
 		if err != nil || !preserved {
 			t.Fatalf("SEO rollback did not preserve old media and settings: %v", err)
+		}
+	})
+
+	t.Run("amount protection upgrade", func(t *testing.T) {
+		if _, err := provider.UpTo(ctx, 14); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := migrationDB.ExecContext(ctx, `UPDATE site_settings SET version=56,payment=payment || '{"max_ttl_seconds":7200}'::jsonb;
+			INSERT INTO merchants(username,username_normalized,email,email_normalized,pid,password_hash,key_cipher)
+			VALUES('reservation','reservation','reservation@example.test','reservation@example.test','1234567891234567','hash','\x01');
+			WITH samples(trade,status,reason,cents,expires,updated) AS (VALUES
+			 ('timeout-recent','expired','timeout',101,now()-interval '1 minute',now()),
+			 ('cancelled-recent','expired','cancelled',102,now()+interval '1 hour',now()-interval '1 minute'),
+			 ('banned-old','expired','banned',103,now()+interval '1 hour',now()-interval '10 minutes'),
+			 ('timeout-old','expired','timeout',104,now()-interval '10 minutes',now()),
+			 ('paid','paid',NULL,105,now(),now()),('refunded','refunded',NULL,106,now(),now()),
+			 ('pending','pending',NULL,107,now()+interval '1 hour',now()) ), inserted AS (
+			 INSERT INTO orders(trade_no,merchant_id,out_trade_no,purpose,protocol,name,original_cents,actual_cents,channel,status,expire_reason,expires_at,updated_at,paid_at,refunded_at)
+			 SELECT trade,m.id,trade,'external','v1','sample',cents,cents,'alipay',status,reason,expires,updated,
+			 CASE WHEN status IN ('paid','refunded') THEN now() END,CASE WHEN status='refunded' THEN now() END FROM samples CROSS JOIN merchants m WHERE m.username='reservation' RETURNING *)
+			INSERT INTO amount_reservations(merchant_id,channel,actual_cents,order_id,release_after)
+			SELECT merchant_id,channel,actual_cents,id,CASE WHEN status<>'pending' THEN expires_at+interval '24 hours' END FROM inserted`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.UpTo(ctx, 15); err != nil {
+			t.Fatal(err)
+		}
+		var valid bool
+		err := migrationDB.QueryRowContext(ctx, `SELECT version=56 AND payment->>'amount_protection_minutes'='5' AND payment->>'max_ttl_seconds'='7200'
+			AND (SELECT count(*) FROM amount_reservations)=3
+			AND (SELECT count(*) FROM amount_reservations r JOIN orders o ON r.order_id=o.id WHERE
+			 (o.trade_no='timeout-recent' AND r.release_after=o.expires_at+interval '5 minutes') OR
+			 (o.trade_no='cancelled-recent' AND r.release_after=o.updated_at+interval '5 minutes') OR
+			 (o.trade_no='pending' AND r.release_after IS NULL))=3
+			AND (SELECT count(*) FROM orders WHERE name='sample')=7 FROM site_settings`).Scan(&valid)
+		if err != nil || !valid {
+			t.Fatalf("amount protection migration state valid=%t err=%v", valid, err)
+		}
+		if _, err := provider.DownTo(ctx, 14); err != nil {
+			t.Fatal(err)
+		}
+		err = migrationDB.QueryRowContext(ctx, `SELECT NOT payment ? 'amount_protection_minutes' AND version=56 FROM site_settings`).Scan(&valid)
+		if err != nil || !valid {
+			t.Fatalf("amount protection rollback valid=%t err=%v", valid, err)
 		}
 	})
 

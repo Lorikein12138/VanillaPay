@@ -187,15 +187,22 @@ func (s *Service) updatePreparedGroup(ctx context.Context, actor platform.Actor,
 	}
 	var result GroupResult
 	err = sqlc.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		clean := prepared.value
 		if err := sqlc.LockBusinessRows(ctx, tx, ids, true); err != nil {
 			return err
 		}
 		var current int64
-		if err := tx.QueryRow(ctx, `SELECT version FROM site_settings WHERE singleton=true FOR UPDATE`).Scan(&current); err != nil {
+		var currentProtection int
+		if err := tx.QueryRow(ctx, `SELECT version,COALESCE((payment->>'amount_protection_minutes')::integer,5) FROM site_settings WHERE singleton=true FOR UPDATE`).Scan(&current, &currentProtection); err != nil {
 			return err
 		}
 		if current != expectedVersion {
 			return &platform.Error{Code: "VERSION_CONFLICT", HTTPStatus: 409}
+		}
+		if group == "payment" && groupField(clean, "amount_protection_minutes") == nil {
+			if err := tx.QueryRow(ctx, `SELECT $1::jsonb || jsonb_build_object('amount_protection_minutes',COALESCE(payment->'amount_protection_minutes','5'::jsonb)) FROM site_settings WHERE singleton=true`, clean).Scan(&clean); err != nil {
+				return err
+			}
 		}
 		if group == "site" {
 			if err := validateFaviconAsset(ctx, tx, clean); err != nil {
@@ -225,7 +232,19 @@ func (s *Service) updatePreparedGroup(ctx context.Context, actor platform.Actor,
 		}
 		var affected int64
 		var newVersion int64
-		if err := updateSettingsGroupTx(ctx, tx, group, clean, s.clock.Now(), current, &newVersion); err != nil {
+		now := s.clock.Now()
+		if group == "payment" {
+			var bounds GroupBounds
+			if err := json.Unmarshal(clean, &bounds); err != nil {
+				return err
+			}
+			if bounds.AmountProtectionMinutes != currentProtection {
+				if err := sqlc.FinalizeOverdueAmountReservations(ctx, tx, now, 0); err != nil {
+					return err
+				}
+			}
+		}
+		if err := updateSettingsGroupTx(ctx, tx, group, clean, now, current, &newVersion); err != nil {
 			return err
 		}
 		if group == "payment" {

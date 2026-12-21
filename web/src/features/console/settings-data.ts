@@ -208,6 +208,8 @@ export function validateSettingsGroup(
       errors.max_amount_cents = 'payment_amount'
     if (!Number.isInteger(value.default_ttl_seconds) || value.default_ttl_seconds < 60)
       errors.default_ttl_seconds = 'payment_ttl'
+    if (!Number.isInteger(value.amount_protection_minutes) || value.amount_protection_minutes < 1 || value.amount_protection_minutes > 1440)
+      errors.amount_protection_minutes = 'payment_protection'
     if (
       !Number.isInteger(value.max_ttl_seconds) ||
       value.max_ttl_seconds < value.default_ttl_seconds ||

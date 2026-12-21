@@ -2611,6 +2611,30 @@ export interface components {
         };
         SettingsGroupBounds: {
             /** Format: int64 */
+            amount_protection_minutes: number;
+            /** Format: int64 */
+            default_ttl_seconds: number;
+            /** Format: int64 */
+            float_default_cents: number;
+            float_direction: string;
+            /** Format: int64 */
+            float_max_cents: number;
+            /** Format: int64 */
+            float_min_cents: number;
+            /** Format: int64 */
+            max_amount_cents: number;
+            /** Format: int64 */
+            max_ttl_seconds: number;
+            /** Format: int64 */
+            min_amount_cents: number;
+        };
+        SettingsGroupBoundsInput: {
+            /**
+             * Format: int64
+             * @description Omit to preserve the current amount protection period.
+             */
+            amount_protection_minutes?: number;
+            /** Format: int64 */
             default_ttl_seconds: number;
             /** Format: int64 */
             float_default_cents: number;
@@ -2660,7 +2684,7 @@ export interface components {
         SettingsUpdateGroup: {
             /** Format: int64 */
             expected_version: number;
-            value: components["schemas"]["SiteGroup"] | components["schemas"]["Home"] | components["schemas"]["SEOSettings"] | components["schemas"]["SettingsFooterLegal"] | components["schemas"]["MailSettingsInput"] | components["schemas"]["SecuritySettingsInput"] | components["schemas"]["RecoverySecurityInput"] | components["schemas"]["SettingsGroupBounds"] | components["schemas"]["PaymentRisk"] | components["schemas"]["BillingSettingsInput"];
+            value: components["schemas"]["SiteGroup"] | components["schemas"]["Home"] | components["schemas"]["SEOSettings"] | components["schemas"]["SettingsFooterLegal"] | components["schemas"]["MailSettingsInput"] | components["schemas"]["SecuritySettingsInput"] | components["schemas"]["RecoverySecurityInput"] | components["schemas"]["SettingsGroupBoundsInput"] | components["schemas"]["PaymentRisk"] | components["schemas"]["BillingSettingsInput"];
         };
         SubscriptionAdminPurchaseDTO: {
             cashier_url: string | null;

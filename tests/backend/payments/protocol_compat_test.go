@@ -285,7 +285,7 @@ func TestHTTP_ProtocolCloseAndRefundQueryAreMerchantScoped(t *testing.T) {
 	err := db.Pool.QueryRow(t.Context(), `SELECT o.status,o.expire_reason,a.release_after,
 		(SELECT count(*) FROM audit_logs WHERE action='order.close' AND target_id=o.trade_no)
 		FROM orders o JOIN amount_reservations a ON a.order_id=o.id WHERE o.trade_no=$1`, order.TradeNo).Scan(&state, &reason, &release, &audits)
-	if err != nil || state != "expired" || reason != "cancelled" || !release.Equal(order.ExpiresAt.Truncate(time.Microsecond).Add(24*time.Hour)) || audits != 1 {
+	if err != nil || state != "expired" || reason != "cancelled" || !release.Equal(db.Clock.Now().Truncate(time.Microsecond).Add(5*time.Minute)) || audits != 1 {
 		t.Fatalf("closed row: state=%s reason=%s release=%v audit=%d err=%v", state, reason, release, audits, err)
 	}
 	if err := service.SupplementIdempotent(t.Context(), actor, order.TradeNo, payment.SupplementRequest{Channel: "alipay", Reason: "late receipt"}, ""); errorCode(err) != "ORDER_NOT_PAYABLE" {

@@ -2,6 +2,7 @@ package payments
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"testing"
@@ -77,6 +78,131 @@ func TestDB_ConcurrentAmountReservationsAreUniqueAndBounded(t *testing.T) {
 			t.Fatalf("capacity result partition success=%d error=%d input=%d", successes, exhausted, workers)
 		}
 	})
+}
+
+func TestDB_AmountProtectionUsesTerminationTimeAndPreservesScheduledRelease(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	merchant, key := db.SeedMerchant(t)
+	plan := db.SeedPlan(t, "amount protection", 1000, 3650, []string{"alipay"}, nil)
+	app := db.NewApplication(t)
+	db.PrepareBillingMerchant(t, app, merchant, key, plan)
+	service := app.Services.Payment
+	actor := platform.Actor{Role: "merchant", MerchantID: merchant, SubjectID: merchant}
+	setProtection := func(minutes int) {
+		t.Helper()
+		if _, err := db.Pool.Exec(t.Context(), `UPDATE site_settings SET payment=jsonb_set(payment,'{amount_protection_minutes}',to_jsonb($1::integer))`, minutes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkRelease := func(order payment.OrderDTO, reason string, expected time.Time) {
+		t.Helper()
+		var release time.Time
+		var status, actualReason string
+		err := db.Pool.QueryRow(t.Context(), `SELECT o.status,o.expire_reason,r.release_after FROM orders o JOIN amount_reservations r ON r.order_id=o.id WHERE o.trade_no=$1`, order.TradeNo).Scan(&status, &actualReason, &release)
+		if err != nil || status != "expired" || actualReason != reason || !release.Equal(expected.Truncate(time.Microsecond)) {
+			t.Fatalf("order %s protection: status=%s reason=%s release=%v want=%v err=%v", order.TradeNo, status, actualReason, release, expected, err)
+		}
+	}
+	ban := func() {
+		t.Helper()
+		tx, err := db.Pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if _, err := service.ExpirePendingForBannedTx(t.Context(), tx, merchant); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setProtection(7)
+	ttl := 60
+	first := createReservationOrder(t, db, app, merchant, "lazy-timeout", 100, "alipay", &ttl)
+	db.Clock.Set(first.ExpiresAt.Add(time.Second))
+	if _, err := service.SelectChannel(t.Context(), first.TradeNo, "alipay"); errorCode(err) != "ORDER_NOT_PAYABLE" {
+		t.Fatalf("expired checkout: %v", err)
+	}
+	checkRelease(first, "timeout", first.ExpiresAt.Add(7*time.Minute))
+	second := createReservationOrder(t, db, app, merchant, "banned", 200, "alipay", nil)
+	banAt := db.Clock.Now()
+	ban()
+	checkRelease(second, "banned", banAt.Add(7*time.Minute))
+	setProtection(12)
+	db.Clock.Set(banAt.Add(time.Second))
+	third := createReservationOrder(t, db, app, merchant, "banned-again", 300, "alipay", nil)
+	ban()
+	checkRelease(first, "timeout", first.ExpiresAt.Add(7*time.Minute))
+	checkRelease(second, "banned", banAt.Add(7*time.Minute))
+	checkRelease(third, "banned", db.Clock.Now().Add(12*time.Minute))
+	overdue := createReservationOrder(t, db, app, merchant, "banned-after-timeout", 400, "alipay", &ttl)
+	db.Clock.Set(overdue.ExpiresAt.Add(time.Second))
+	ban()
+	checkRelease(overdue, "timeout", overdue.ExpiresAt.Add(12*time.Minute))
+	if err := service.Supplement(t.Context(), actor, second.TradeNo, payment.SupplementRequest{Channel: "alipay", Reason: "verified"}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM amount_reservations r JOIN orders o ON o.id=r.order_id WHERE o.trade_no=$1`, second.TradeNo).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("paid order retains %d amount locks: %v", count, err)
+	}
+	// A stale reservation must not survive a refund transition either.
+	if _, err := db.Pool.Exec(t.Context(), `INSERT INTO amount_reservations(merchant_id,channel,actual_cents,order_id) SELECT merchant_id,channel,actual_cents,id FROM orders WHERE trade_no=$1`, second.TradeNo); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.MarkRefunded(t.Context(), actor, second.TradeNo, "refund"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM amount_reservations r JOIN orders o ON o.id=r.order_id WHERE o.trade_no=$1`, second.TradeNo).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("refunded order retains %d amount locks: %v", count, err)
+	}
+}
+
+func TestDB_AmountProtectionSettingsSaveFinalizesOverdueReservationsUsingOldPeriod(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	merchant, key := db.SeedMerchant(t)
+	plan := db.SeedPlan(t, "amount protection settings", 1000, 3650, []string{"alipay"}, nil)
+	app := db.NewApplication(t)
+	db.PrepareBillingMerchant(t, app, merchant, key, plan)
+	ttl := 60
+	overdue := createReservationOrder(t, db, app, merchant, "expiry-before-settings-save", 100, "alipay", &ttl)
+	future := createReservationOrder(t, db, app, merchant, "expiry-after-settings-save", 200, "alipay", nil)
+	db.Clock.Set(overdue.ExpiresAt.Add(time.Second))
+	var version int64
+	var raw []byte
+	if err := db.Pool.QueryRow(t.Context(), `SELECT version,payment FROM site_settings WHERE singleton`).Scan(&version, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var bounds settings.GroupBounds
+	if err := json.Unmarshal(raw, &bounds); err != nil {
+		t.Fatal(err)
+	}
+	bounds.AmountProtectionMinutes = 12
+	value, err := json.Marshal(bounds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Services.Settings.UpdateGroup(t.Context(), platform.Actor{Role: "admin", SubjectID: 1}, "payment", settings.UpdateGroup{ExpectedVersion: version, Value: value}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(order payment.OrderDTO, minutes int) {
+		t.Helper()
+		var valid bool
+		if err := db.Pool.QueryRow(t.Context(), `SELECT o.status='expired' AND o.expire_reason='timeout' AND r.release_after=o.expires_at+make_interval(mins=>$2) FROM orders o JOIN amount_reservations r ON r.order_id=o.id WHERE o.trade_no=$1`, order.TradeNo, minutes).Scan(&valid); err != nil || !valid {
+			t.Fatalf("order %s did not keep its %d minute protection: %v", order.TradeNo, minutes, err)
+		}
+	}
+	check(overdue, 5)
+	var pending bool
+	if err := db.Pool.QueryRow(t.Context(), `SELECT o.status='pending' AND r.release_after IS NULL FROM orders o JOIN amount_reservations r ON r.order_id=o.id WHERE o.trade_no=$1`, future.TradeNo).Scan(&pending); err != nil || !pending {
+		t.Fatalf("settings save changed a pending order: %v", err)
+	}
+	db.Clock.Set(future.ExpiresAt)
+	if _, err := app.Services.Payment.ExpireBatch(t.Context(), 10); err != nil {
+		t.Fatal(err)
+	}
+	check(future, 12)
 }
 
 func TestDB_AmountReservationsRespectOriginalsAndLifecycle(t *testing.T) {
@@ -201,9 +327,9 @@ func TestDB_AmountReservationsRespectOriginalsAndLifecycle(t *testing.T) {
 			t.Fatalf("expire amount reservation order at its deadline: count=%d err=%v", expired, err)
 		}
 		if _, err := app.Services.Payment.Create(t.Context(), reservationCommand(merchantID, "blocked-before-slot-release", 100, "alipay", nil)); errorCode(err) != "AMOUNT_CAPACITY_EXHAUSTED" {
-			t.Fatalf("expired reservation released before 24 hours: %v", err)
+			t.Fatalf("expired reservation released before 5 minutes: %v", err)
 		}
-		db.Clock.Set(first.ExpiresAt.Add(24 * time.Hour))
+		db.Clock.Set(first.ExpiresAt.Add(5 * time.Minute))
 		deviceIdentity, err := app.Services.Device.Authenticate(t.Context(), deviceToken)
 		if err != nil {
 			t.Fatalf("authenticate billing fixture device after advancing the clock: %v", err)
@@ -213,7 +339,33 @@ func TestDB_AmountReservationsRespectOriginalsAndLifecycle(t *testing.T) {
 		}
 		after := createReservationOrder(t, db, app, merchantID, "available-after-slot-release", 100, "alipay", nil)
 		if after.ActualCents == nil || *after.ActualCents != 100 {
-			t.Fatalf("expired reservation remained after 24 hours: %#v", after.ActualCents)
+			t.Fatalf("expired reservation remained after 5 minutes: %#v", after.ActualCents)
+		}
+		// Amount allocation must recover a slot even if the expiry worker
+		// has not transitioned the overdue order yet.
+		db.Clock.Set(after.ExpiresAt.Add(5 * time.Minute))
+		if _, err := app.Services.Device.Heartbeat(t.Context(), deviceIdentity, device.HeartbeatRequest{AppVersion: "1.0"}); err != nil {
+			t.Fatal(err)
+		}
+		recovered := createReservationOrder(t, db, app, merchantID, "available-with-delayed-expiry-worker", 100, "alipay", nil)
+		if recovered.ActualCents == nil || *recovered.ActualCents != 100 {
+			t.Fatalf("delayed expiry worker prevented amount reuse: %#v", recovered.ActualCents)
+		}
+		var status, reason string
+		if err := db.Pool.QueryRow(t.Context(), `SELECT status,expire_reason FROM orders WHERE trade_no=$1`, after.TradeNo).Scan(&status, &reason); err != nil || status != "expired" || reason != "timeout" {
+			t.Fatalf("overdue order state=%s reason=%s err=%v", status, reason, err)
+		}
+		late, err := app.Services.Device.Ingest(t.Context(), deviceIdentity, device.ReceiptRequest{
+			EventID: "fa41a153-cffa-4ee7-a1a7-fde002a402dd", Channel: "alipay", AmountCents: 100, OccurredAt: after.CreatedAt.Add(time.Second),
+		})
+		if err != nil || late.MatchState != "unmatched" || late.TradeNo != nil {
+			t.Fatalf("old event matched a reused amount: %+v err=%v", late, err)
+		}
+		current, err := app.Services.Device.Ingest(t.Context(), deviceIdentity, device.ReceiptRequest{
+			EventID: "fa41a153-cffa-4ee7-a1a7-fde002a402de", Channel: "alipay", AmountCents: 100, OccurredAt: recovered.CreatedAt.Add(time.Second),
+		})
+		if err != nil || current.MatchState != "matched" || current.TradeNo == nil || *current.TradeNo != recovered.TradeNo {
+			t.Fatalf("reused amount did not match its new order: %+v err=%v", current, err)
 		}
 	})
 	t.Run("V31.B.r05/v03", func(t *testing.T) {

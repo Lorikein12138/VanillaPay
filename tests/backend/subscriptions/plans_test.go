@@ -5,11 +5,49 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"vanillapay/internal/platform"
 	"vanillapay/internal/subscription"
 	"vanillapay/tests/backend/testsupport"
 )
+
+func TestDB_PlanDeletionUsesSettingsLockAndPreservesOverdueOrderTimeout(t *testing.T) {
+	db, app, buyer, planID, _ := newPurchaseCounterFixture(t, 3)
+	actor := platform.Actor{Role: "merchant", SubjectID: buyer, MerchantID: buyer}
+	admin := platform.Actor{Role: "admin", SubjectID: 1}
+	purchase, err := app.Services.Subscription.Purchase(t.Context(), actor, subscription.PurchaseRequest{PlanID: itoa(planID), PlanRevision: 1}, "overdue-plan-deletion")
+	if err != nil || purchase.TradeNo == nil {
+		t.Fatalf("purchase before plan deletion: %v", err)
+	}
+	if _, err := app.Services.Payment.SelectChannel(t.Context(), *purchase.TradeNo, "alipay"); err != nil {
+		t.Fatal(err)
+	}
+	db.Clock.Set(purchase.ExpiresAt.Add(time.Second))
+	settingsLock, err := db.Pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = settingsLock.Rollback(t.Context()) }()
+	if _, err := settingsLock.Exec(t.Context(), `SELECT singleton FROM site_settings WHERE singleton FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := app.Services.Subscription.DeletePlan(ctx, admin, itoa(planID), 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("plan deletion should wait for the settings lock, got %v", err)
+	}
+	if err := settingsLock.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Services.Subscription.DeletePlan(t.Context(), admin, itoa(planID), 1); err != nil {
+		t.Fatal(err)
+	}
+	var valid bool
+	if err := db.Pool.QueryRow(t.Context(), `SELECT o.status='expired' AND o.expire_reason='timeout' AND r.release_after=o.expires_at+interval '5 minutes' FROM orders o JOIN amount_reservations r ON r.order_id=o.id WHERE o.trade_no=$1`, *purchase.TradeNo).Scan(&valid); err != nil || !valid {
+		t.Fatalf("plan deletion reset overdue order protection: %v", err)
+	}
+}
 
 func TestDB_PlanRevisionConflictAndSoftDeletePreserveHistory(t *testing.T) {
 	db := testsupport.NewDatabase(t)

@@ -60,14 +60,15 @@ type QRDTO struct {
 }
 
 type GroupBounds struct {
-	MinAmountCents    int64  `json:"min_amount_cents"`
-	MaxAmountCents    int64  `json:"max_amount_cents"`
-	DefaultTTLSeconds int    `json:"default_ttl_seconds"`
-	MaxTTLSeconds     int    `json:"max_ttl_seconds"`
-	FloatMinCents     int    `json:"float_min_cents"`
-	FloatMaxCents     int    `json:"float_max_cents"`
-	FloatDefaultCents int    `json:"float_default_cents"`
-	FloatDirection    string `json:"float_direction"`
+	AmountProtectionMinutes int    `json:"amount_protection_minutes,omitempty"`
+	MinAmountCents          int64  `json:"min_amount_cents"`
+	MaxAmountCents          int64  `json:"max_amount_cents"`
+	DefaultTTLSeconds       int    `json:"default_ttl_seconds"`
+	MaxTTLSeconds           int    `json:"max_ttl_seconds"`
+	FloatMinCents           int    `json:"float_min_cents"`
+	FloatMaxCents           int    `json:"float_max_cents"`
+	FloatDefaultCents       int    `json:"float_default_cents"`
+	FloatDirection          string `json:"float_direction"`
 }
 
 type LanguageText struct {
@@ -232,6 +233,9 @@ func ValidateGroup(group string, value json.RawMessage) (json.RawMessage, map[st
 		var v GroupBounds
 		if err := decodeGroup(value, &v); err != nil {
 			return nil, nil, err
+		}
+		if groupField(value, "amount_protection_minutes") != nil && (v.AmountProtectionMinutes < 1 || v.AmountProtectionMinutes > 1440) {
+			return nil, nil, platform.InvalidJSONField("value.amount_protection_minutes")
 		}
 		if v.MinAmountCents < 1 || v.MaxAmountCents < v.MinAmountCents || v.MaxAmountCents > hardAmountLimit || v.DefaultTTLSeconds < 60 || v.MaxTTLSeconds < v.DefaultTTLSeconds || v.MaxTTLSeconds > 86400 || v.FloatMinCents < 0 || v.FloatMaxCents < v.FloatMinCents || v.FloatMaxCents > 999 || v.FloatDefaultCents < v.FloatMinCents || v.FloatDefaultCents > v.FloatMaxCents || (v.FloatDirection != "up" && v.FloatDirection != "down") {
 			return nil, nil, errors.New("VALIDATION_ERROR")

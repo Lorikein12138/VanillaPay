@@ -7240,6 +7240,54 @@ components:
     SettingsGroupBounds:
       additionalProperties: false
       properties:
+        amount_protection_minutes:
+          format: int64
+          type: integer
+          minimum: 1
+          maximum: 1440
+        default_ttl_seconds:
+          format: int64
+          type: integer
+        float_default_cents:
+          format: int64
+          type: integer
+        float_direction:
+          type: string
+        float_max_cents:
+          format: int64
+          type: integer
+        float_min_cents:
+          format: int64
+          type: integer
+        max_amount_cents:
+          format: int64
+          type: integer
+        max_ttl_seconds:
+          format: int64
+          type: integer
+        min_amount_cents:
+          format: int64
+          type: integer
+      required:
+        - amount_protection_minutes
+        - min_amount_cents
+        - max_amount_cents
+        - default_ttl_seconds
+        - max_ttl_seconds
+        - float_min_cents
+        - float_max_cents
+        - float_default_cents
+        - float_direction
+      type: object
+    SettingsGroupBoundsInput:
+      additionalProperties: false
+      properties:
+        amount_protection_minutes:
+          format: int64
+          type: integer
+          minimum: 1
+          maximum: 1440
+          description: Omit to preserve the current amount protection period.
         default_ttl_seconds:
           format: int64
           type: integer
@@ -7375,7 +7423,7 @@ components:
             - $ref: '#/components/schemas/MailSettingsInput'
             - $ref: '#/components/schemas/SecuritySettingsInput'
             - $ref: '#/components/schemas/RecoverySecurityInput'
-            - $ref: '#/components/schemas/SettingsGroupBounds'
+            - $ref: '#/components/schemas/SettingsGroupBoundsInput'
             - $ref: '#/components/schemas/PaymentRisk'
             - $ref: '#/components/schemas/BillingSettingsInput'
       required:
