@@ -189,6 +189,14 @@ export function PaymentForm({
             <SelectOption value="down">{t('consoleSettings.down')}</SelectOption>
           </Select>
         </Field>
+        <AccountField
+          label={t('consoleSettings.amountProtection')}
+          hint={t('consoleSettings.amountProtectionHint')}
+          inputMode="numeric"
+          value={value.amount_protection_minutes}
+          error={errorText('amount_protection_minutes')}
+          onChange={(e) => onChange({ ...value, amount_protection_minutes: Number(e.target.value) })}
+        />
       </FieldGrid>
     </div>
   )

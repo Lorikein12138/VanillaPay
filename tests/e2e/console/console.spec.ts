@@ -199,6 +199,16 @@ test('manages platform settings, protects stored secrets and captures every grou
   for (const group of ['site', 'home', 'footer_legal', 'mail', 'security', 'payment', 'billing']) {
     await page.goto(`/console/settings?group=${group}`)
     await expect(page.locator('main')).toBeVisible()
+    if (group === 'payment') {
+      const protection = page.getByLabel('金额占用保护期（分钟）')
+      await expect(protection).toHaveValue('5')
+      await protection.fill('12')
+      const saved = page.waitForResponse((response) => response.url().endsWith('/console/settings/payment') && response.request().method() === 'PUT')
+      await page.getByRole('button', { name: '保存收款限制' }).click()
+      expect((await saved).status()).toBe(200)
+      await page.reload()
+      await expect(protection).toHaveValue('12')
+    }
     if (group === 'footer_legal') {
       const chineseText = page.getByLabel('中文说明', { exact: true })
       const englishText = page.getByLabel('英文说明', { exact: true })

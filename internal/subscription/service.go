@@ -113,6 +113,9 @@ func (s *Service) DeletePlan(ctx context.Context, actor platform.Actor, id strin
 	}
 	var result DeletedPlanResult
 	err = sqlc.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := sqlc.LockBusinessRows(ctx, tx, nil, false); err != nil {
+			return err
+		}
 		var current int64
 		if err := tx.QueryRow(ctx, `SELECT revision FROM plans WHERE id=$1 FOR UPDATE`, planID).Scan(&current); err != nil {
 			return subError("NOT_FOUND", 404)

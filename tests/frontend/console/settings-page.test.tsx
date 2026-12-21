@@ -52,6 +52,7 @@ const settings: S['Settings'] = {
     min_amount_cents: 100,
     max_amount_cents: 1000000,
     default_ttl_seconds: 300,
+    amount_protection_minutes: 5,
     max_ttl_seconds: 3600,
     float_min_cents: 0,
     float_max_cents: 99,
@@ -768,11 +769,13 @@ describe('console settings page', () => {
     server.use(
       http.put('*/api/v1/console/settings/payment', async ({ request }) => {
         const body = (await request.json()) as S['SettingsUpdateGroup']
+        expect(body.value).toHaveProperty('amount_protection_minutes', 12)
         return saveResponse('payment', body, 3)
       }),
     )
     const actor = userEvent.setup()
     mount('/console/settings?group=payment')
+    fireEvent.change(await screen.findByLabelText('金额占用保护期（分钟）'), { target: { value: '12' } })
     await actor.click(await screen.findByRole('button', { name: '保存收款限制' }))
     expect(await screen.findByText('收款限制已保存，3 个商户的收款设置已按新范围调整。')).toBeVisible()
   })

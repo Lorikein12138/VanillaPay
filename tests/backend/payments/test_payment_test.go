@@ -7,12 +7,43 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"vanillapay/internal/device"
 	"vanillapay/internal/payment"
 	"vanillapay/internal/platform"
 	"vanillapay/internal/portal"
 	"vanillapay/tests/backend/testsupport"
 )
+
+func TestDB_TestPaymentReplacementPreservesOverdueTimeout(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	merchant, key := db.SeedMerchant(t)
+	plan := db.SeedPlan(t, "overdue test order", 1000, 3650, []string{"alipay"}, nil)
+	app := db.NewApplication(t)
+	token := db.PrepareBillingMerchant(t, app, merchant, key, plan)
+	actor := platform.Actor{Role: "merchant", MerchantID: merchant, SubjectID: merchant}
+	service := app.Services.Payment
+	first, err := service.CreateTestPayment(t.Context(), actor, 100, "alipay", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Clock.Set(first.ExpiresAt.Add(time.Second))
+	identity, err := app.Services.Device.Authenticate(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Services.Device.Heartbeat(t.Context(), identity, device.HeartbeatRequest{AppVersion: "1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateTestPayment(t.Context(), actor, 200, "alipay", ""); err != nil {
+		t.Fatal(err)
+	}
+	var valid bool
+	if err := db.Pool.QueryRow(t.Context(), `SELECT o.status='expired' AND o.expire_reason='timeout' AND r.release_after=o.expires_at+interval '5 minutes' FROM orders o JOIN amount_reservations r ON r.order_id=o.id WHERE o.trade_no=$1`, first.TradeNo).Scan(&valid); err != nil || !valid {
+		t.Fatalf("test payment replacement reset its timeout protection: %v", err)
+	}
+}
 
 func TestDB_TestPaymentSkipsProtocolRiskAndReplacesPendingTestOrder(t *testing.T) {
 	db := testsupport.NewDatabase(t)
@@ -138,6 +169,10 @@ func TestDB_TestPaymentSkipsProtocolRiskAndReplacesPendingTestOrder(t *testing.T
 	got = read(first.TradeNo)
 	if got.status != "expired" || got.reason == nil || *got.reason != "cancelled" || got.releaseSet == nil || !*got.releaseSet {
 		t.Fatalf("previous test order was not closed: %+v", got)
+	}
+	var release time.Time
+	if err := db.Pool.QueryRow(ctx, `SELECT r.release_after FROM amount_reservations r JOIN orders o ON o.id=r.order_id WHERE o.trade_no=$1`, first.TradeNo).Scan(&release); err != nil || !release.Equal(db.Clock.Now().Truncate(time.Microsecond).Add(5*time.Minute)) {
+		t.Fatalf("replaced test order release=%v err=%v", release, err)
 	}
 	if got = read(second.TradeNo); got.status != "pending" || !got.isTest || got.name != maxName {
 		t.Fatalf("second test order = %+v", got)

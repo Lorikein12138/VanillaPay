@@ -40,6 +40,7 @@ const settings: Settings = {
     min_amount_cents: 1,
     max_amount_cents: 100000,
     default_ttl_seconds: 300,
+    amount_protection_minutes: 5,
     max_ttl_seconds: 3600,
     float_min_cents: 0,
     float_max_cents: 99,
@@ -99,6 +100,13 @@ describe('console settings form data', () => {
     expect(validateSettingsGroup('payment', draft.payment)).toEqual({})
     draft.payment.max_ttl_seconds = 59
     expect(validateSettingsGroup('payment', draft.payment)).toHaveProperty('max_ttl_seconds')
+  })
+
+  it('validates the amount protection period in whole minutes', () => {
+    for (const minutes of [1, 5, 1440])
+      expect(validateSettingsGroup('payment', {...settings.payment, amount_protection_minutes: minutes})).toEqual({})
+    for (const minutes of [0, -1, 1441, 1.5, Number.NaN])
+      expect(validateSettingsGroup('payment', {...settings.payment, amount_protection_minutes: minutes})).toHaveProperty('amount_protection_minutes')
   })
 
   it('generates sortable footer items and normalizes domains before submit', () => {

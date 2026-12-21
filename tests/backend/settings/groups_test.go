@@ -42,7 +42,7 @@ func TestHTTP_SettingsGroupLifecycleAndValidation(t *testing.T) {
 		}},
 		{"payment", map[string]any{
 			"min_amount_cents": 1, "max_amount_cents": 999999999, "default_ttl_seconds": 300, "max_ttl_seconds": 3600,
-			"float_min_cents": 0, "float_max_cents": 999, "float_default_cents": 100, "float_direction": "down",
+			"float_min_cents": 0, "float_max_cents": 999, "float_default_cents": 100, "float_direction": "down", "amount_protection_minutes": 12,
 		}},
 		{"billing", map[string]any{"merchant_pid": merchantPID, "merchant_key": merchantKey}},
 	}
@@ -68,6 +68,23 @@ func TestHTTP_SettingsGroupLifecycleAndValidation(t *testing.T) {
 			}
 		}
 	}
+
+	t.Run("payment protection validation and legacy save", func(t *testing.T) {
+		value := map[string]any{
+			"min_amount_cents": 1, "max_amount_cents": 999999999, "default_ttl_seconds": 300, "max_ttl_seconds": 3600,
+			"float_min_cents": 0, "float_max_cents": 999, "float_default_cents": 100, "float_direction": "down",
+		}
+		for _, invalid := range []any{0, -1, 1441, 1.5, nil, "5"} {
+			value["amount_protection_minutes"] = invalid
+			assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "payment", value), http.StatusBadRequest, "VALIDATION_ERROR")
+		}
+		delete(value, "amount_protection_minutes")
+		assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "payment", value), http.StatusOK, "")
+		var stored map[string]json.RawMessage
+		if err := json.Unmarshal(readConsoleSettingsGroups(t, fixture, admin)["payment"], &stored); err != nil || string(stored["amount_protection_minutes"]) != "12" {
+			t.Fatalf("legacy payment save changed protection: %s err=%v", stored["amount_protection_minutes"], err)
+		}
+	})
 
 	t.Run("V17.B.r01/v01", func(t *testing.T) {
 		current := readConsoleSettingsGroups(t, fixture, admin)

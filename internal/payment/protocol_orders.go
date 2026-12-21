@@ -79,7 +79,22 @@ func (s *Service) closeProtocolOrder(ctx context.Context, actor platform.Actor, 
 	})
 }
 
-func scheduleReservationRelease(ctx context.Context, tx pgx.Tx, orderID int64) error {
-	_, err := tx.Exec(ctx, `UPDATE amount_reservations SET release_after=(SELECT expires_at+interval '24 hours' FROM orders WHERE id=$1) WHERE order_id=$1`, orderID)
+func scheduleReservationRelease(ctx context.Context, tx pgx.Tx, orderIDs ...int64) error {
+	_, err := tx.Exec(ctx, `UPDATE amount_reservations r
+		SET release_after=(CASE WHEN o.expire_reason='timeout' THEN o.expires_at ELSE o.updated_at END)
+			+make_interval(mins=>COALESCE((s.payment->>'amount_protection_minutes')::integer,5))
+		FROM orders o CROSS JOIN site_settings s
+		WHERE r.order_id=o.id AND o.id=ANY($1::bigint[]) AND o.status='expired' AND r.release_after IS NULL AND s.singleton`, orderIDs)
+	return err
+}
+
+// Allocation also finalizes overdue orders with reservations while holding the
+// merchant lock, so a delayed expiry worker cannot keep an amount occupied.
+func (s *Service) reclaimExpiredReservations(ctx context.Context, tx pgx.Tx, merchantID int64) error {
+	now := s.clock.Now()
+	if err := sqlc.FinalizeOverdueAmountReservations(ctx, tx, now, merchantID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM amount_reservations WHERE merchant_id=$1 AND release_after IS NOT NULL AND release_after<=$2`, merchantID, now)
 	return err
 }
