@@ -4,6 +4,7 @@ import { FooterForm, HomeForm } from './ContentForms'
 import { MailForm } from './MailForm'
 import { BillingForm, PaymentForm, RiskForm, SecurityForm } from './PolicyForms'
 import { SiteForm } from './SiteForm'
+import { SEOForm } from './SEOForm'
 import type { useSettingsEditor } from './useSettingsEditor'
 
 export function SettingsForms({
@@ -24,6 +25,9 @@ export function SettingsForms({
     fieldErrors[key] ? translate(`consoleSettings.errors.${fieldErrors[key]}`) : undefined
   const secretProps = { secret: secretInput, onSecret: updateSecret }
   switch (group) {
+    case 'seo':
+      return <SEOForm value={groupValue(group, settings)} settings={settings}
+        update={(patch) => update(group, patch)} setUploading={setUploading} errorText={errorText} />
     case 'site':
       return (
         <SiteForm

@@ -33,6 +33,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/console/settings/mail/test/{id}", h.MailTestStatus)
 	r.Post("/console/assets/logo", h.UploadLogo)
 	r.Post("/console/assets/favicon", h.UploadFavicon)
+	r.Post("/console/assets/seo-cover", h.UploadSEOCover)
 	r.Get("/merchant/collection/codes", h.QRSlots)
 	r.Put("/merchant/collection/codes/{channel}", h.UploadQR)
 	r.Patch("/merchant/collection/codes/{channel}", h.SetQREnabled)
@@ -55,7 +56,7 @@ func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups := row.Groups
-	settingsResult(w, r, map[string]any{"version": row.Version, "site": groups["site"], "home": groups["home"], "footer_legal": groups["footer_legal"], "mail": groups["mail"], "security": groups["security"], "payment": groups["payment"], "risk": groups["risk"], "billing": groups["billing"]}, nil, http.StatusOK)
+	settingsResult(w, r, map[string]any{"version": row.Version, "site": groups["site"], "home": groups["home"], "footer_legal": groups["footer_legal"], "mail": groups["mail"], "security": groups["security"], "payment": groups["payment"], "risk": groups["risk"], "billing": groups["billing"], "seo": groups["seo"]}, nil, http.StatusOK)
 }
 func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 	var req UpdateGroup
@@ -113,6 +114,10 @@ func (h *Handler) UploadFavicon(w http.ResponseWriter, r *http.Request) {
 	h.uploadSiteImage(w, r, h.Service.UploadFavicon)
 }
 
+func (h *Handler) UploadSEOCover(w http.ResponseWriter, r *http.Request) {
+	h.uploadSiteImage(w, r, h.Service.UploadSEOCover)
+}
+
 func (h *Handler) uploadSiteImage(w http.ResponseWriter, r *http.Request, upload func(context.Context, platform.Actor, io.Reader) (map[string]string, error)) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes+(1<<16))
 	file, _, err := r.FormFile("file")
@@ -162,15 +167,21 @@ func (h *Handler) OpenAsset(w http.ResponseWriter, r *http.Request) {
 		asset, err = h.Service.openAsset(r.Context(), assetID, actor.MerchantID, trade, expiry, signature, platform.CheckoutCookieToken(r, trade))
 	}
 	if err != nil {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		settingsResult(w, r, nil, err, http.StatusOK)
 		return
 	}
 	defer func() { _ = asset.Reader.Close() }() // Cleanup must not replace the operation result.
+	if asset.Private {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 	w.Header().Set("Content-Type", asset.MIME)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, asset.Reader)
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, asset.Reader)
+	}
 }
 
 func settingsDecode(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {

@@ -2241,6 +2241,7 @@ paths:
             enum:
               - site
               - home
+              - seo
               - footer_legal
               - mail
               - security
@@ -2259,7 +2260,7 @@ paths:
             schema:
               $ref: '#/components/schemas/SettingsUpdateGroup'
       description: >-
-        group 为 site/home/footer_legal/mail/security/payment/risk/billing。正常会话为管理员；security 还接受修复专用恢复会话 +
+        group 为 site/home/seo/footer_legal/mail/security/payment/risk/billing。正常会话为管理员；security 还接受修复专用恢复会话 +
         CSRF，仅允许修复 Turnstile。
   /api/v1/console/settings/mail/test:
     post:
@@ -2425,6 +2426,67 @@ paths:
     post:
       operationId: post_api_v1_console_assets_favicon
       summary: POST /api/v1/console/assets/favicon
+      security:
+        - AdminSession: []
+          CSRF: []
+      responses:
+        '201':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          asset_id:
+                            type: string
+                          url:
+                            type: string
+                        required:
+                          - asset_id
+                          - url
+                        additionalProperties: false
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+                - file
+              additionalProperties: false
+  /api/v1/console/assets/seo-cover:
+    post:
+      operationId: post_api_v1_console_assets_seo_cover
+      summary: POST /api/v1/console/assets/seo-cover
       security:
         - AdminSession: []
           CSRF: []
@@ -5068,7 +5130,95 @@ paths:
           description: 仅值精确为 `1` 时使用下单响应中的内联二维码签名模式。需要同时提供有效的 trade_no、expires 和 signature，仅适用于未过期、待支付的非测试外部订单所绑定的二维码。商户须已通过审核且未被封禁，收款设备须在线，收银台当前无需人机验证，请求 IP 与订单记录的买家 IP 均未被封禁。
           schema:
             type: string
-      description: 公开 logo 无需鉴权；商户私有二维码需要所属商户会话，或有效的 checkout trade_no/expires/signature。
+      description: 公开 logo、favicon 和 SEO 封面无需鉴权；商户私有二维码需要所属商户会话，或有效的 checkout trade_no/expires/signature。
+    head:
+      operationId: head_media_asset_id
+      summary: HEAD /media/{asset_id}
+      security:
+        - {}
+        - MerchantSession: []
+        - MediaSignature: []
+      responses:
+        '200':
+          description: 图片响应头
+          headers:
+            Content-Type:
+              schema:
+                type: string
+        '400':
+          description: 请求参数错误
+        '401':
+          description: 未认证
+        '403':
+          description: 禁止访问
+        '404':
+          description: 未找到图片
+        '500':
+          description: 内部错误
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: trade_no
+          in: query
+          schema:
+            type: string
+        - name: expires
+          in: query
+          schema:
+            type: string
+        - name: signature
+          in: query
+          schema:
+            type: string
+        - name: inline
+          in: query
+          schema:
+            type: string
+  /robots.txt:
+    get:
+      operationId: get_robots_txt
+      summary: GET /robots.txt
+      security: []
+      responses:
+        '200':
+          description: 抓取规则
+          content:
+            text/plain:
+              schema:
+                type: string
+    head:
+      operationId: head_robots_txt
+      summary: HEAD /robots.txt
+      security: []
+      responses:
+        '200':
+          description: 抓取规则响应头
+  /sitemap.xml:
+    get:
+      operationId: get_sitemap_xml
+      summary: GET /sitemap.xml
+      security: []
+      responses:
+        '200':
+          description: 公开可索引页面列表
+          content:
+            application/xml:
+              schema:
+                type: string
+        '503':
+          description: 暂时无法生成站点地图
+    head:
+      operationId: head_sitemap_xml
+      summary: HEAD /sitemap.xml
+      security: []
+      responses:
+        '200':
+          description: 站点地图响应头
+        '503':
+          description: 暂时无法生成站点地图
   /submit.php:
     get:
       operationId: get_submit_php
@@ -7135,6 +7285,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/SiteGroup'
             - $ref: '#/components/schemas/Home'
+            - $ref: '#/components/schemas/SEOSettings'
             - $ref: '#/components/schemas/SettingsFooterLegal'
             - $ref: '#/components/schemas/MailSettings'
             - $ref: '#/components/schemas/SecuritySettingsUpdate'
@@ -7219,6 +7370,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/SiteGroup'
             - $ref: '#/components/schemas/Home'
+            - $ref: '#/components/schemas/SEOSettings'
             - $ref: '#/components/schemas/SettingsFooterLegal'
             - $ref: '#/components/schemas/MailSettingsInput'
             - $ref: '#/components/schemas/SecuritySettingsInput'
@@ -7787,6 +7939,37 @@ components:
         - html
         - url
       additionalProperties: false
+    SEOSettings:
+      type: object
+      properties:
+        title:
+          $ref: '#/components/schemas/SettingsLanguageText'
+        description:
+          $ref: '#/components/schemas/SettingsLanguageText'
+        canonical_origin:
+          type: string
+          maxLength: 2048
+          description: HTTPS 站点 origin，空值继承应用公共地址。
+        cover_asset_id:
+          type: string
+          nullable: true
+      required: [title, description, canonical_origin, cover_asset_id]
+      additionalProperties: false
+    PublicSEO:
+      type: object
+      properties:
+        title:
+          $ref: '#/components/schemas/SettingsLanguageText'
+        description:
+          $ref: '#/components/schemas/SettingsLanguageText'
+        canonical_origin:
+          type: string
+          description: 实际用于生成规范网址的站点 origin。
+        cover_url:
+          type: string
+          description: 实际分享封面的同源路径。
+      required: [title, description, canonical_origin, cover_url]
+      additionalProperties: false
     PublicConfig:
       type: object
       properties:
@@ -7833,6 +8016,8 @@ components:
             - enabled
             - domains
           additionalProperties: false
+        seo:
+          $ref: '#/components/schemas/PublicSEO'
         home:
           $ref: '#/components/schemas/Home'
         footer:
@@ -7862,6 +8047,7 @@ components:
         - registration_review
         - email_domain_restriction
         - home
+        - seo
         - footer
         - legal_revisions
       additionalProperties: false
@@ -8008,6 +8194,8 @@ components:
           format: int64
         site:
           $ref: '#/components/schemas/SiteGroup'
+        seo:
+          $ref: '#/components/schemas/SEOSettings'
         home:
           $ref: '#/components/schemas/Home'
         footer_legal:
@@ -8026,6 +8214,7 @@ components:
         - version
         - site
         - home
+        - seo
         - footer_legal
         - mail
         - security

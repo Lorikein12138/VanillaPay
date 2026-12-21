@@ -219,7 +219,7 @@ export function useSettingsEditor(group: SettingsGroup) {
       const result = await consoleApi.saveSettings(group, input)
       minimumVersion.current = result.version
       setDrafts((previous) => ({ ...previous, [group]: undefined }))
-      if (group === 'site' || group === 'home' || group === 'footer_legal' || group === 'security') {
+      if (group === 'site' || group === 'home' || group === 'footer_legal' || group === 'security' || group === 'seo') {
         void refreshPublicConfig(client).catch(() => {
           // The public query reports its own failure. The settings write has already succeeded.
         })

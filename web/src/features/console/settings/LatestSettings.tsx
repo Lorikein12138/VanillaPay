@@ -14,6 +14,14 @@ export function LatestSettings({ group, settings }: { group: SettingsGroup; sett
   const configured = (value: boolean) =>
     t(value ? 'consoleSettings.configured' : 'consoleSettings.notConfigured')
   switch (group) {
+    case 'seo': {
+      const value = settings.seo
+      return <DetailList columns={2} items={[
+        row('seoTitle_zh_CN', value.title.zh_CN), row('seoTitle_en', value.title.en),
+        row('seoDescription_zh_CN', value.description.zh_CN), row('seoDescription_en', value.description.en),
+        row('seoOrigin', value.canonical_origin), row('seoCover', value.cover_asset_id),
+      ]} />
+    }
     case 'site': {
       const value = settings.site
       return (

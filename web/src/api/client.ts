@@ -222,7 +222,7 @@ export const consoleApi = {
       '/api/v1/console/settings/mail/test', { recipient }, true, undefined, 'POST', signal,
     ),
   mailTestStatus: (id: string, signal?: AbortSignal) => request<NonNullable<operations['get_api_v1_console_settings_mail_test_id']['responses'][200]['content']['application/json']['data']>>(`/api/v1/console/settings/mail/test/${encodeURIComponent(id)}`, undefined, true, undefined, 'GET', signal),
-  uploadSiteImage(kind: 'logo' | 'favicon', file: File, signal?: AbortSignal) {
+  uploadSiteImage(kind: 'logo' | 'favicon' | 'seo-cover', file: File, signal?: AbortSignal) {
     const body = new FormData()
     body.set('file', file)
     return request<NonNullable<operations['post_api_v1_console_assets_logo']['responses'][201]['content']['application/json']['data']>>(

@@ -4,8 +4,8 @@ import { normalizeEmailDomainRule } from '@/lib/email-domain'
 
 export type Schema = components['schemas']
 export type Settings = Schema['Settings']
-export type SettingsGroup = 'site' | 'home' | 'footer_legal' | 'mail' | 'security' | 'payment' | 'risk' | 'billing'
-export type SettingsDrafts = Pick<Settings, 'site' | 'home' | 'footer_legal' | 'payment'> & {
+export type SettingsGroup = 'site' | 'home' | 'footer_legal' | 'mail' | 'security' | 'payment' | 'risk' | 'billing' | 'seo'
+export type SettingsDrafts = Pick<Settings, 'site' | 'home' | 'footer_legal' | 'payment' | 'seo'> & {
   mail: Omit<Settings['mail'], 'password_configured' | 'masked_password'>
   security: Omit<Settings['security'], 'secret_configured'>
   billing: Pick<Settings['billing'], 'merchant_pid'>
@@ -26,10 +26,14 @@ export const settingsGroups: SettingsGroup[] = [
   'payment',
   'risk',
   'billing',
+  'seo',
 ]
 
-export function settingsSearch(search: Record<string, unknown>): { group: SettingsGroup } {
-  return { group: settingsGroups.find((group) => group === search.group) ?? 'site' }
+export type SystemSettingsGroup = Exclude<SettingsGroup, 'seo'>
+export const systemSettingsGroups = settingsGroups.filter((group): group is SystemSettingsGroup => group !== 'seo')
+
+export function settingsSearch(search: Record<string, unknown>): { group: SystemSettingsGroup } {
+  return { group: systemSettingsGroups.find((group) => group === search.group) ?? 'site' }
 }
 
 export function writableGroup<K extends SettingsGroup>(settings: Settings, group: K): SettingsDrafts[K]
@@ -119,6 +123,16 @@ export function validateSettingsGroup(
   draft: SettingsDrafts[SettingsGroup],
 ): Record<string, string> {
   const errors: Record<string, string> = {}
+  if (group === 'seo') {
+    const value = draft as Settings['seo']
+    for (const locale of ['zh_CN', 'en'] as const) {
+      if (Array.from(value.title[locale]).length > 120) errors['title_' + locale] = 'seo_title'
+      if (Array.from(value.description[locale]).length > 500) errors['description_' + locale] = 'seo_description'
+    }
+    const origin = value.canonical_origin.trim()
+    if (origin && (byteLength(value.canonical_origin) > 2048 || !/^https:\/\/[^/?#@\\\s]+\/?$/i.test(origin) || !publicURL(origin, ['https:'])))
+      errors.canonical_origin = 'seo_origin'
+  }
   if (group === 'site') {
     const value = draft as Settings['site']
     if (!value.site_name.trim() || Array.from(value.site_name).length > 80) errors.site_name = 'site_name'

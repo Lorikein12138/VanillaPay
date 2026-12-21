@@ -14,6 +14,7 @@ import { AuthScreen, FormStack } from '@/components/ui/auth-screen'
 import { authErrorKey } from '@/features/auth/errors'
 import { Turnstile } from '@/features/auth/Turnstile'
 import { usePublicConfig } from '@/lib/public-config'
+import { publicPageLanguage } from '@/lib/i18n'
 import { consoleDestination, loginDestination } from '@/lib/redirect'
 
 type Challenge = components['schemas']['AuthLoginResult']
@@ -66,7 +67,15 @@ export function LoginPage({ redirect, notice, role = 'merchant' }: { redirect?: 
         setPassword('')
         setCode('')
         setPortalSession(queryClient, role, result)
-        await navigate({ to: (admin ? consoleDestination : loginDestination)(redirect, result.next_path), replace: true })
+        const destination = (admin ? consoleDestination : loginDestination)(redirect, result.next_path)
+        const target = new URL(destination, 'https://local.invalid')
+        const path = decodeURIComponent(target.pathname).replace(/\/+$/, '') || '/'
+        if (!admin && (path === '/index.html' || publicPageLanguage(path, target.search))) {
+          // Public metadata and language belong to the destination's server document.
+          location.replace(destination)
+        } else {
+          await navigate({ to: destination, replace: true })
+        }
       }
     } catch (error) {
       setProblem(error)

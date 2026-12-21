@@ -30,8 +30,41 @@ export function storeLanguage(language: Language): void {
   }
 }
 
+// Go URL.Query ignores individual fields with malformed percent escapes or
+// literal semicolons. Its Get method returns the first remaining value.
+export function publicLanguageParam(search: string): string | null {
+  for (const field of search.replace(/^\?/, '').split('&')) {
+    if (field.includes(';') || /%(?![0-9a-f]{2})/i.test(field)) continue
+    const lang = new URLSearchParams('?' + field).get('lang')
+    if (lang !== null) return lang
+  }
+  return null
+}
+
+export function publicPageLanguage(path: string, search: string): Language | undefined {
+  const normalized = path.replace(/\/+$/, '') || '/'
+  if (!['/', '/legal/terms', '/legal/privacy'].includes(normalized)) return undefined
+  return publicLanguageParam(search) === 'en' ? 'en' : 'zh-CN'
+}
+
+export function publicLanguageSearch(language: string): { lang?: 'en' } {
+  return language === 'en' ? { lang: 'en' } : {}
+}
+
+export function publicLanguageHref(path: string, language: string): string {
+  return path + (language === 'en' ? '?lang=en' : '')
+}
+
+// A server-rendered document owns its SEO metadata. Public links request the
+// corresponding document rather than reconstructing those tags in the browser.
+export function hasServerSEO() {
+  return !!document.querySelector('title[data-seo]')
+}
+
 /** Creates an isolated i18next instance so each app mount owns its language state. */
-export function createI18n(language: Language = readStoredLanguage()): I18n {
+export function createI18n(language: Language = document.documentElement.hasAttribute('data-seo-language')
+  ? document.documentElement.lang === 'en' ? 'en' : 'zh-CN'
+  : readStoredLanguage()): I18n {
   const instance = i18next.createInstance()
   instance.on('languageChanged', (lng) => {
     document.documentElement.lang = lng

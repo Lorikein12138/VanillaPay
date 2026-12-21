@@ -1079,6 +1079,7 @@
       "announcements": "Announcements",
       "purchases": "Purchases",
       "settings": "System settings",
+      "seo": "SEO settings",
       "auditLogs": "Audit logs"
     },
     "features": {
@@ -1118,6 +1119,24 @@
     }
   },
   "consoleSettings": {
+    "seoDescription": "Manage the home page title, description, canonical site address, and sharing image.",
+    "seoTitle_zh_CN": "Chinese title",
+    "seoTitle_en": "English title",
+    "seoDescription_zh_CN": "Chinese description",
+    "seoDescription_en": "English description",
+    "seoTitleHint": "Up to 120 characters. Leave blank to use the site name.",
+    "seoDescriptionHint": "Up to 500 characters. The default home page uses the platform description when blank.",
+    "seoOrigin": "Canonical site address",
+    "seoOriginHint": "An HTTPS site origin without a path, query, or fragment. Leave blank to use the application's public address.",
+    "seoOriginFallback": "Application public address",
+    "seoCover": "Sharing image",
+    "seoCoverPending": "PNG or JPEG, up to 5 MB and 4096 pixels per side. Leave blank to use the site logo or default icon. Save after upload to publish.",
+    "seoCoverUploadFailed": "Sharing image upload failed. Please retry.",
+    "removeSeoCover": "Remove sharing image",
+    "undoSeoCover": "Undo sharing image change",
+    "seoPreview": "Search and sharing preview",
+    "seoDefaultDescription_zh_CN": "{{name}} 是自托管的个人收款系统，支持易支付协议兼容、自动匹配收款通知和订单管理。",
+    "seoDefaultDescription_en": "{{name}} is a self-hosted personal payment collection system with EPay protocol compatibility, automatic receipt matching and order management.",
     "riskIpLimit": "Daily orders per IP",
     "riskIpLimitHint": "Counts external orders across all merchants by Shanghai calendar day. Enter 0 to disable.",
     "riskIpBlacklist": "IP blocklist",
@@ -1132,6 +1151,7 @@
     "leave": "Discard and leave",
     "groupsLabel": "Settings groups",
     "groups": {
+      "seo": "Home metadata",
       "risk": "Risk controls",
       "site": "Site information",
       "home": "Homepage",
@@ -1146,6 +1166,7 @@
     "versionConflict": "Settings were updated by another administrator. Review the latest values below before saving.",
     "reviewLatest": "I reviewed the latest values",
     "saved": {
+      "seo": "SEO settings saved.",
       "risk": "Risk controls saved.",
       "site": "Site information saved.",
       "home": "Homepage settings saved.",
@@ -1157,6 +1178,7 @@
     },
     "paymentSavedAffected": "Payment limits saved. Collection settings were adjusted for {{count}} merchants.",
     "save": {
+      "seo": "Save SEO settings",
       "risk": "Save risk controls",
       "site": "Save site information",
       "home": "Save homepage settings",
@@ -1271,6 +1293,9 @@
     "disabled": "Disabled",
     "secretConfiguredShort": "Configured",
     "errors": {
+      "seo_title": "Title must be at most 120 characters.",
+      "seo_description": "Description must be at most 500 characters.",
+      "seo_origin": "Enter a valid HTTPS site origin without a path, query, or fragment.",
       "risk_ip_limit": "Enter a whole number from 0 to 2,147,483,647.",
       "risk_ip_blacklist": "Enter up to 500 valid IPv4, IPv6 or CIDR entries.",
       "risk_name_words": "Enter up to 200 words of 1–50 characters.",

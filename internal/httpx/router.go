@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -26,6 +27,11 @@ import (
 // NewRouter builds the versioned website API, public payment protocol routes,
 // signed media endpoint, health endpoints, and the SPA fallback.
 func NewRouter(a *app.App) http.Handler {
+	return NewRouterWithAssets(a, webassets.FS())
+}
+
+// NewRouterWithAssets permits serving the same router with a supplied frontend distribution.
+func NewRouterWithAssets(a *app.App, assets fs.FS) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	var trustedProxies []netip.Prefix
@@ -35,6 +41,7 @@ func NewRouter(a *app.App) http.Handler {
 	router.Use(clientRequestMetadata(trustedProxies))
 	router.Use(middleware.Recoverer)
 	router.Use(noStoreAPIResponses)
+	router.Use(restrictedRobots)
 	router.Use(apiAuthentication(a))
 	router.Get("/health/live", healthLive)
 	router.Get("/health/ready", healthReady(a))
@@ -55,6 +62,7 @@ func NewRouter(a *app.App) http.Handler {
 			settingsHandler := &settings.Handler{Service: s.Settings, SecureCookies: a.AppEnvironment() != "development"}
 			settingsHandler.RegisterRoutes(api)
 			router.Get("/media/{asset_id}", settingsHandler.OpenAsset)
+			router.Head("/media/{asset_id}", settingsHandler.OpenAsset)
 			for _, path := range []string{"/favicon.ico", "/favicon-32.png", "/apple-touch-icon.png"} {
 				router.Get(path, settingsHandler.Favicon)
 				router.Head(path, settingsHandler.Favicon)
@@ -98,7 +106,17 @@ func NewRouter(a *app.App) http.Handler {
 	router.Handle("/api/*", http.HandlerFunc(apiNotFound))
 	router.Handle("/downloads", http.NotFoundHandler())
 	router.Handle("/downloads/*", downloadHandler(a.DownloadsDir()))
-	spa := webassets.SPAHandler(webassets.FS())
+	seo := seoHandler{}
+	if a != nil {
+		if a.Services != nil && a.Services.Settings != nil {
+			seo.load = a.Services.Settings.GetSEOContent
+		}
+	}
+	router.Get("/robots.txt", seo.robots)
+	router.Head("/robots.txt", seo.robots)
+	router.Get("/sitemap.xml", seo.sitemap)
+	router.Head("/sitemap.xml", seo.sitemap)
+	spa := webassets.SPAHandler(assets, seo.index)
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/health/") || strings.HasPrefix(r.URL.Path, "/media/") {
 			http.NotFound(w, r)

@@ -9,6 +9,7 @@ export const defaultPublicConfig: components['schemas']['PublicConfig'] = {
   registration_review: false,
   email_domain_restriction: { enabled: false, domains: null },
   home: { mode: 'default', html: null, url: null },
+  seo: { title: { zh_CN: '', en: '' }, description: { zh_CN: '', en: '' }, canonical_origin: 'https://example.test', cover_url: '/apple-touch-icon.png' },
   footer: [],
   legal_revisions: { terms: 0, privacy: 0 },
 }

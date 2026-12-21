@@ -53,9 +53,15 @@ export function SiteForm({ value, saved, update, error, setUploading }: {
   </div>
 }
 
-type ImageKind = 'logo' | 'favicon'
+type ImageKind = 'logo' | 'favicon' | 'seo-cover'
 
-function SiteImageField({ kind, asset, saved, update, markUpload }: {
+const imageLabels = {
+  logo: { label: 'logo', hint: 'logoPending', remove: 'removeLogo', undo: 'undoLogo' },
+  favicon: { label: 'favicon', hint: 'faviconPending', remove: 'removeFavicon', undo: 'undoFavicon' },
+  'seo-cover': { label: 'seoCover', hint: 'seoCoverPending', remove: 'removeSeoCover', undo: 'undoSeoCover' },
+} as const
+
+export function SiteImageField({ kind, asset, saved, update, markUpload }: {
   kind: ImageKind
   asset: string | null
   saved: string | null
@@ -63,7 +69,7 @@ function SiteImageField({ kind, asset, saved, update, markUpload }: {
   markUpload: (kind: ImageKind, busy: boolean) => void
 }) {
   const { t } = useTranslation()
-  const favicon = kind === 'favicon'
+  const labels = imageLabels[kind]
   const fieldID = `${kind}-file`
   const [uploadError, setUploadError] = useState('')
   const active = useRef<AbortController | null>(null)
@@ -105,7 +111,7 @@ function SiteImageField({ kind, asset, saved, update, markUpload }: {
         t(
           code === 'UPLOAD_TOO_LARGE' || code === 'UNSUPPORTED_MEDIA_TYPE'
             ? 'consoleSettings.logoTypeSize'
-            : 'consoleSettings.logoUploadFailed',
+            : kind === 'seo-cover' ? 'consoleSettings.seoCoverUploadFailed' : 'consoleSettings.logoUploadFailed',
         ),
       )
     } finally {
@@ -126,7 +132,7 @@ function SiteImageField({ kind, asset, saved, update, markUpload }: {
 
   return (
     <div className="space-y-5">
-      <Field label={t(favicon ? 'consoleSettings.favicon' : 'consoleSettings.logo')} htmlFor={fieldID} hint={t(favicon ? 'consoleSettings.faviconPending' : 'consoleSettings.logoPending')}>
+      <Field label={t(`consoleSettings.${labels.label}`)} htmlFor={fieldID} hint={t(`consoleSettings.${labels.hint}`)}>
         <FileInput
           id={fieldID}
           aria-describedby={fieldID + '-hint'}
@@ -142,12 +148,12 @@ function SiteImageField({ kind, asset, saved, update, markUpload }: {
             height={64}
             className="size-16 rounded-control border border-border object-contain"
             src={`/media/${encodeURIComponent(asset)}`}
-            alt={t(favicon ? 'consoleSettings.favicon' : 'consoleSettings.logo')}
+            alt={t(`consoleSettings.${labels.label}`)}
           />
-          <Button onClick={() => changeAsset(null)}>{t(favicon ? 'consoleSettings.removeFavicon' : 'consoleSettings.removeLogo')}</Button>
+          <Button onClick={() => changeAsset(null)}>{t(`consoleSettings.${labels.remove}`)}</Button>
         </div>
       )}
-      {asset !== saved && <Button variant="ghost" onClick={() => changeAsset(saved)}>{t(favicon ? 'consoleSettings.undoFavicon' : 'consoleSettings.undoLogo')}</Button>}
+      {asset !== saved && <Button variant="ghost" onClick={() => changeAsset(saved)}>{t(`consoleSettings.${labels.undo}`)}</Button>}
     </div>
   )
 }

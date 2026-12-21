@@ -25,6 +25,7 @@ vi.mock('@/features/auth/Turnstile', () => ({
 type S = components['schemas']
 const settings: S['Settings'] = {
   version: 12,
+  seo: { title: { zh_CN: '', en: '' }, description: { zh_CN: '', en: '' }, canonical_origin: '', cover_asset_id: null },
   site: { site_name: 'VanillaPay', logo_asset_id: null, favicon_asset_id: null },
   home: { mode: 'default', html: null, url: null },
   footer_legal: { items: [], terms: { zh_CN: '服务条款', en: '' }, privacy: { zh_CN: '隐私政策', en: '' } },
@@ -169,6 +170,57 @@ function mount(path = '/console/settings') {
 }
 
 describe('console settings page', () => {
+  it('previews trimmed SEO descriptions and falls back for a blank description', async () => {
+    mount('/console/seo')
+    fireEvent.change(await screen.findByLabelText('中文描述'), { target: { value: '   \n ' } })
+    fireEvent.change(screen.getByLabelText('英文描述'), { target: { value: '  Payment collection  ' } })
+    expect(screen.getByText('VanillaPay 是自托管的个人收款系统，支持易支付协议兼容、自动匹配收款通知和订单管理。')).toBeVisible()
+    expect(screen.getByText('Payment collection', { selector: 'p' }).textContent).toBe('Payment collection')
+  })
+
+  it('edits SEO in its own navigation page and saves both languages', async () => {
+    const bodies = recordSaves()
+    mount('/console/seo')
+    expect(await screen.findByRole('heading', { name: 'SEO 设置' })).toBeVisible()
+    expect(screen.queryByRole('navigation', { name: '设置分组' })).not.toBeInTheDocument()
+    fireEvent.change(await screen.findByLabelText('中文标题'), { target: { value: '收款服务' } })
+    fireEvent.change(screen.getByLabelText('英文标题'), { target: { value: 'Payment service' } })
+    fireEvent.change(screen.getByLabelText('中文描述'), { target: { value: '自动收款' } })
+    fireEvent.change(screen.getByLabelText('英文描述'), { target: { value: 'Automatic collection' } })
+    fireEvent.change(screen.getByLabelText('规范站点网址'), { target: { value: 'https://pay.example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存 SEO 设置' }))
+    expect(await screen.findByText('SEO 设置已保存。')).toBeVisible()
+    expect(bodies).toEqual([{ expected_version: 12, value: {
+      title: { zh_CN: '收款服务', en: 'Payment service' },
+      description: { zh_CN: '自动收款', en: 'Automatic collection' },
+      canonical_origin: 'https://pay.example.test', cover_asset_id: null,
+    } }])
+  })
+
+  it('shows the latest SEO version and preserves edits after acknowledgment', async () => {
+    const actor = userEvent.setup()
+    const bodies: S['SettingsUpdateGroup'][] = []
+    server.use(http.put('*/api/v1/console/settings/seo', async ({ request }) => {
+      const body = await request.json() as S['SettingsUpdateGroup']
+      bodies.push(body)
+      if (bodies.length === 1) {
+        current.version++
+        current.seo.description.en = 'Latest description'
+        return conflictResponse()
+      }
+      return saveResponse('seo', body)
+    }))
+    mount('/console/seo')
+    fireEvent.change(await screen.findByLabelText('中文标题'), { target: { value: '草稿' } })
+    const save = screen.getByRole('button', { name: '保存 SEO 设置' })
+    await actor.click(save)
+    await screen.findByText('Latest description')
+    expect(save).toBeDisabled()
+    await actor.click(screen.getByRole('checkbox'))
+    await actor.click(save)
+    await screen.findByText('SEO 设置已保存。')
+    expect(bodies[1]?.value).toMatchObject({ title: { zh_CN: '草稿' }, description: { en: 'Latest description' } })
+  })
   it.each([
     ['site', '保存站点信息', '站点信息已保存。'],
     ['home', '保存首页设置', '首页设置已保存。'],
@@ -896,6 +948,15 @@ describe('settings logo upload', () => {
     })
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(16)
     vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(16)
+  })
+
+  it('reports a sharing image upload failure using the cover label', async () => {
+    const upload = vi.spyOn(consoleApi, 'uploadSiteImage').mockRejectedValueOnce(new Error('upload failed'))
+    const actor = userEvent.setup()
+    mount('/console/seo')
+    await actor.upload(await screen.findByLabelText('分享封面'), file())
+    await waitFor(() => expect(upload).toHaveBeenCalledWith('seo-cover', expect.any(File), expect.any(AbortSignal)))
+    expect(await screen.findByText('分享封面上传失败，请重试。')).toBeVisible()
   })
 
   it('cancels a pending replacement when removing the logo and saves null', async () => {

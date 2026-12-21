@@ -18,7 +18,7 @@ vi.mock('@/features/auth/Turnstile', () => ({
 type Schema = components['schemas']
 const user: Schema['AuthUserDTO'] = { id: '1', role: 'merchant', username: 'test_shop', pid: '9000000000000001', banned: false, banned_at: null, ban_reason: null, totp_enabled: false, locale: 'zh-CN', theme: 'system', created_at: new Date().toISOString() }
 const session: Schema['AuthSessionResult'] = { user, csrf_token: crypto.randomUUID(), expires_at: new Date(Date.now() + 3600000).toISOString(), next_path: '/dashboard' }
-const config: Schema['PublicConfig'] = { site_name: 'Test Shop', logo_url: '', favicon_url: '/favicon.ico?v=default', turnstile: { site_key: crypto.randomUUID(), enabled: true, login_action: 'login', register_action: 'register' }, registration_open: true, registration_review: false, email_domain_restriction: { enabled: false, domains: [] }, home: { mode: 'default', html: null, url: null }, footer: [], legal_revisions: { terms: 1, privacy: 1 } }
+const config: Schema['PublicConfig'] = { seo: { title: { zh_CN: '', en: '' }, description: { zh_CN: '', en: '' }, canonical_origin: 'https://example.test', cover_url: '/apple-touch-icon.png' }, site_name: 'Test Shop', logo_url: '', favicon_url: '/favicon.ico?v=default', turnstile: { site_key: crypto.randomUUID(), enabled: true, login_action: 'login', register_action: 'register' }, registration_open: true, registration_review: false, email_domain_restriction: { enabled: false, domains: [] }, home: { mode: 'default', html: null, url: null }, footer: [], legal_revisions: { terms: 1, privacy: 1 } }
 const success = <T,>(data: T) => HttpResponse.json({ data, error: null, request_id: crypto.randomUUID() })
 const failure = (status: number, code: Schema['ErrorCode'], fields = {}) => HttpResponse.json({ error: { code, fields, details: {}, message: code }, request_id: crypto.randomUUID() }, { status })
 const server = setupServer(emptyNotifications,
@@ -30,7 +30,7 @@ const server = setupServer(emptyNotifications,
   http.post('*/api/v1/auth/login', () => success(session)),
 )
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
+afterEach(() => { server.resetHandlers(); vi.unstubAllGlobals() })
 afterAll(() => server.close())
 
 function renderApp(path = '/login', queryClient = createQueryClient()) {
@@ -47,6 +47,30 @@ async function fillLogin() {
 }
 
 describe('merchant login', () => {
+  it.each(['/', '/?lang=en', '/legal/terms/?lang=en', '/legal/privacy', '/index.html?lang=en'])(
+    'requests a fresh public document after login to %s',
+    async (destination) => {
+      const replace = vi.fn()
+      vi.stubGlobal('location', { ...location, replace })
+      server.use(http.get('*/api/v1/public/legal/:kind', () => failure(404, 'NOT_FOUND')))
+      const router = renderApp('/login?redirect=' + encodeURIComponent(destination))
+      const actor = await fillLogin()
+      await actor.click(screen.getByRole('button', { name: '登录' }))
+      await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination))
+      expect(router.state.location.pathname).toBe('/login')
+    },
+  )
+
+  it('never requests an external document for an unsafe login redirect', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...location, replace })
+    const router = renderApp('/login?redirect=' + encodeURIComponent('//evil.test'))
+    const actor = await fillLogin()
+    await actor.click(screen.getByRole('button', { name: '登录' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'))
+    expect(replace).not.toHaveBeenCalled()
+  })
+
   it('keeps the password-change notice as the only status while public config is loading', async () => {
     let finish: (() => void) | undefined
     server.use(http.get('*/api/v1/public/config', async () => {

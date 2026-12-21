@@ -73,6 +73,27 @@ test('rejects unsafe redirect values and uses the backend dashboard path', async
   await expect(page).toHaveURL(/\/dashboard$/)
 })
 
+test('returns to localized public documents with server SEO after login', async ({ page, account }) => {
+  const config = await page.request.get('/api/v1/public/config')
+  const { data: { seo } } = await config.json() as { data: components['schemas']['PublicConfig'] }
+  for (const [destination, lang] of [
+    ['/', 'zh-CN'],
+    ['/legal/terms?lang=en', 'en'],
+    ['/legal/privacy?lang=en', 'en'],
+  ] as const) {
+    await page.goto('/login?redirect=' + encodeURIComponent(destination))
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex, nofollow')
+    await page.locator('html').evaluate((element) => element.setAttribute('data-login-document', 'true'))
+    await login(page, account)
+    await expect(page).toHaveURL(new URL(destination, page.url()).href)
+    await expect(page.locator('html')).not.toHaveAttribute('data-login-document', 'true')
+    await expect(page.locator('html')).toHaveAttribute('lang', lang)
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', seo.canonical_origin + destination)
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'index, follow')
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /.+/)
+  }
+})
+
 test('switches system and explicit dark themes without horizontal overflow', async ({ page, account }, testInfo) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/login')

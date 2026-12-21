@@ -117,8 +117,8 @@ func TestDB_FoundationMigrationsAreRepeatableInAnIsolatedSchema(t *testing.T) {
 	}
 	t.Run("V03.B.r01/v01", func(t *testing.T) {
 		var version int64
-		if err := admin.QueryRow(ctx, "SELECT COALESCE(max(version_id),0) FROM "+pgx.Identifier{schema}.Sanitize()+".goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 13 {
-			t.Fatalf("empty isolated schema goose version=%d err=%v, want 13", version, err)
+		if err := admin.QueryRow(ctx, "SELECT COALESCE(max(version_id),0) FROM "+pgx.Identifier{schema}.Sanitize()+".goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 14 {
+			t.Fatalf("empty isolated schema goose version=%d err=%v, want 14", version, err)
 		}
 	})
 
@@ -279,6 +279,38 @@ func TestDB_FoundationMigrationsAreRepeatableInAnIsolatedSchema(t *testing.T) {
 	})
 	t.Run("footer description upgrade and rollback", func(t *testing.T) {
 		testFooterDescriptionMigration(t, ctx, migrationDB, provider)
+	})
+	t.Run("SEO settings upgrade and rollback", func(t *testing.T) {
+		if _, err := provider.UpTo(ctx, 13); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := migrationDB.ExecContext(ctx, `UPDATE site_settings SET version=55, site=site || '{"site_name":"Existing Brand","logo_asset_id":"legacy-logo"}'::jsonb`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := migrationDB.ExecContext(ctx, `INSERT INTO media_assets(id,kind,file_path,sha256,mime) VALUES ('legacy-logo','logo','assets/legacy.png',$1,'image/png')`, []byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.UpTo(ctx, 14); err != nil {
+			t.Fatal(err)
+		}
+		var preserved bool
+		err := migrationDB.QueryRowContext(ctx, `SELECT version=55 AND site->>'site_name'='Existing Brand' AND site->>'logo_asset_id'='legacy-logo' AND seo='{"title":{"zh_CN":"","en":""},"description":{"zh_CN":"","en":""},"canonical_origin":"","cover_asset_id":null}'::jsonb FROM site_settings`).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatalf("SEO upgrade did not preserve old settings: %v", err)
+		}
+		if _, err := migrationDB.ExecContext(ctx, `INSERT INTO media_assets(id,kind,file_path,sha256,mime) VALUES ('seo-cover','seo_cover','assets/cover.png',$1,'image/png')`, []byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := migrationDB.ExecContext(ctx, `UPDATE media_assets SET channel='alipay' WHERE id='seo-cover'`); err == nil {
+			t.Fatal("SEO cover accepted a payment channel")
+		}
+		if _, err := provider.DownTo(ctx, 13); err != nil {
+			t.Fatal(err)
+		}
+		err = migrationDB.QueryRowContext(ctx, `SELECT NOT to_jsonb(s) ? 'seo' AND version=55 AND EXISTS(SELECT 1 FROM media_assets WHERE id='legacy-logo') AND NOT EXISTS(SELECT 1 FROM media_assets WHERE id='seo-cover') FROM site_settings s`).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatalf("SEO rollback did not preserve old media and settings: %v", err)
+		}
 	})
 
 }

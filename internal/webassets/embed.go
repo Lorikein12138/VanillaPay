@@ -34,7 +34,9 @@ func FS() fs.FS {
 // SPAHandler serves real embedded assets and uses index.html for ordinary
 // client-side routes. API, health, media, PHP-like, and missing asset paths
 // remain real 404 responses instead of being rewritten to the SPA.
-func SPAHandler(assets fs.FS) http.Handler {
+type IndexRenderer func(http.ResponseWriter, *http.Request, []byte)
+
+func SPAHandler(assets fs.FS, render ...IndexRenderer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -47,8 +49,8 @@ func SPAHandler(assets fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if name == "" {
-			serveIndex(w, r, assets)
+		if name == "" || name == "index.html" {
+			serveIndex(w, r, assets, render)
 			return
 		}
 
@@ -60,7 +62,7 @@ func SPAHandler(assets fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		serveIndex(w, r, assets)
+		serveIndex(w, r, assets, render)
 	})
 }
 
@@ -94,7 +96,7 @@ func isReservedPath(requestPath string) bool {
 	return strings.HasSuffix(lower, ".php")
 }
 
-func serveIndex(w http.ResponseWriter, r *http.Request, assets fs.FS) {
+func serveIndex(w http.ResponseWriter, r *http.Request, assets fs.FS, render []IndexRenderer) {
 	body, err := fs.ReadFile(assets, "index.html")
 	if err != nil {
 		http.NotFound(w, r)
@@ -103,6 +105,10 @@ func serveIndex(w http.ResponseWriter, r *http.Request, assets fs.FS) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if len(render) != 0 {
+		render[0](w, r, body)
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)

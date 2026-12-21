@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import type { components, operations } from '../../../web/src/api/schema'
-import { chooseMenu, clickControl, login, polishShot } from '../merchant/fixtures'
+import { chooseMenu, clickControl, login, polishShot, selectScreenshotTheme } from '../merchant/fixtures'
 
 type Account = Parameters<typeof login>[1]
 type Admin = Omit<Account, 'pid'>
@@ -11,7 +11,7 @@ type Helpers = {
 }
 type Settings = components['schemas']['Settings']
 type LogoUpload = NonNullable<operations['post_api_v1_console_assets_logo']['responses'][201]['content']['application/json']['data']>
-type Group = 'site' | 'home' | 'footer_legal'
+type Group = 'site' | 'home' | 'footer_legal' | 'seo'
 const settingsURL = '/api/v1/console/settings'
 const name = '星河支付'
 const destination = 'https://public-site.example.test/welcome'
@@ -203,6 +203,7 @@ export function registerPublicSiteTests({ seed, captcha, signIn }: Helpers) {
 
       // Give Chromium an HTTPS origin while still serving the real application and configuration.
       const selfOrigin = 'https://public-site-self.example.test'
+      await save('seo', { ...original.seo, canonical_origin: selfOrigin })
       for (const suffix of ['/', '/?a=1']) {
         await save('home', { mode: 'url', html: null, url: `${selfOrigin}${suffix}` })
         const self = await visitorContext.newPage()
@@ -228,9 +229,11 @@ export function registerPublicSiteTests({ seed, captcha, signIn }: Helpers) {
       }
 
       await save('home', { mode: 'url', html: null, url: destination })
-      // Cancel the destination navigation so its fallback link stays on screen.
+      // Exercise the client redirect fallback using a shell with a real API snapshot.
+      const shell = await (await visitor.request.get('/console/login')).text()
       const keepDocument = await visitorContext.newPage()
       try {
+        await keepDocument.route(origin + '/', (route) => route.fulfill({ contentType: 'text/html', body: shell }))
         await keepDocument.route(destination, (route) => route.abort('aborted'))
         const captures = process.env.WEB_VISUAL_POLISH === '1'
         for (const width of captures ? [360, 1280] : [1280]) {
@@ -253,13 +256,96 @@ export function registerPublicSiteTests({ seed, captcha, signIn }: Helpers) {
       } finally {
         await keepDocument.close()
       }
-      await visitor.route(destination, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Redirect destination</h1>' }))
-      await visitor.goto('/')
-      await expect(visitor).toHaveURL(destination)
-      await expect(visitor.getByRole('heading', { name: 'Redirect destination' })).toBeVisible()
+      const redirect = await visitor.request.get('/', { maxRedirects: 0 })
+      expect(redirect.status()).toBe(302)
+      expect(redirect.headers().location).toBe(destination)
     } finally {
       try {
         await restore()
+      } finally {
+        await visitorContext.close()
+      }
+    }
+  })
+
+  test('publishes SEO settings through the console and uses localized public documents', {
+    tag: '@public-site-settings',
+  }, async ({ page, request, browser }) => {
+    const admin = await seed(request)
+    await captcha(page, admin.turnstileToken)
+    await signIn(page, admin)
+    await page.getByRole('link', { name: 'SEO 设置', exact: true }).click()
+    await expect(page).toHaveURL(/\/console\/seo$/)
+    const identity = await page.request.get('/api/v1/console/me')
+    const { data: { csrf_token } } = await identity.json() as { data: components['schemas']['SessionIdentity'] }
+    const origin = new URL(page.url()).origin
+    const headers = { Origin: origin, 'X-CSRF-Token': csrf_token }
+    async function readSettings() {
+      return (await (await page.request.get(settingsURL)).json() as { data: Settings }).data
+    }
+    const original = await readSettings()
+    const visitorContext = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 } })
+    const visitor = await visitorContext.newPage()
+    try {
+      await page.getByLabel('中文标题').fill('星河收款')
+      await page.getByLabel('英文标题').fill('Stellar payments')
+      await page.getByLabel('中文描述').fill('自动匹配收款通知')
+      await page.getByLabel('英文描述').fill('Match incoming payments automatically')
+      await page.getByLabel('规范站点网址').fill('https://seo.example.test')
+      const png = await page.evaluate(() => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 180
+        canvas.height = 100
+        const ctx = canvas.getContext('2d')!
+        ctx.fillStyle = '#ad6251'
+        ctx.fillRect(0, 0, 180, 100)
+        return canvas.toDataURL('image/png').split(',')[1]!
+      })
+      await page.getByLabel('分享封面').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+      await expect(page.getByRole('img', { name: '分享封面' })).toBeVisible()
+      await page.getByRole('button', { name: '保存 SEO 设置' }).click()
+      await expect(page.getByText('SEO 设置已保存。')).toBeVisible()
+      const stored = await readSettings()
+      expect(stored.seo.cover_asset_id).toBeTruthy()
+      await page.reload()
+      await expect(page.getByLabel('英文标题')).toHaveValue('Stellar payments')
+      if (process.env.SEO_VISUAL === '1') {
+        for (const width of [1280, 360]) {
+          await page.setViewportSize({ width, height: width === 360 ? 780 : 800 })
+          for (const theme of ['light', 'dark'] as const) {
+            await selectScreenshotTheme(page, theme, 'console')
+            await polishShot(page, 'seo-settings', true, 'native-seo-shots', 'assert-empty')
+          }
+        }
+      }
+      await visitor.addInitScript(() => localStorage.setItem('vp-language', 'en'))
+      await visitor.goto('/')
+      await expect(visitor).toHaveTitle('星河收款')
+      await expect(visitor.locator('html')).toHaveAttribute('lang', 'zh-CN')
+      await expect(visitor.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://seo.example.test/')
+      await expect(visitor.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://seo.example.test/media/' + stored.seo.cover_asset_id)
+      await chooseMenu(visitor, '语言', 'English')
+      await expect(visitor).toHaveURL(/\/\?lang=en$/)
+      await expect(visitor).toHaveTitle('Stellar payments')
+      await expect(visitor.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://seo.example.test/?lang=en')
+      await expect(visitor.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/legal/terms?lang=en')
+      await visitor.getByRole('link', { name: 'Terms of service' }).click()
+      await expect(visitor).toHaveTitle(/Terms of Service · /)
+      await expect(visitor.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://seo.example.test/legal/terms?lang=en')
+      await visitor.goBack()
+      await expect(visitor).toHaveTitle('Stellar payments')
+      await visitor.getByRole('link', { name: 'Sign in', exact: true }).click()
+      await expect(visitor).toHaveURL(/\/login$/)
+      await expect(visitor.locator('link[rel=canonical]')).toHaveCount(0)
+      await expect(visitor.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex, nofollow')
+      await visitor.goBack()
+      await expect(visitor).toHaveTitle('Stellar payments')
+      await expect(visitor.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://seo.example.test/?lang=en')
+    } finally {
+      try {
+        const latest = await readSettings()
+        const restored = await page.request.put(settingsURL + '/seo', { headers, data: { expected_version: latest.version, value: original.seo } })
+        expect(restored.status()).toBe(200)
       } finally {
         await visitorContext.close()
       }

@@ -202,6 +202,11 @@ func (s *Service) updatePreparedGroup(ctx context.Context, actor platform.Actor,
 				return err
 			}
 		}
+		if group == "seo" {
+			if err := validateSEOCover(ctx, tx, clean); err != nil {
+				return err
+			}
+		}
 		if group == "billing" {
 			if err := validateBillingValueTx(ctx, tx, s.key, clean, secrets); err != nil {
 				return err
@@ -280,6 +285,8 @@ func (s *Service) updatePreparedGroup(ctx context.Context, actor platform.Actor,
 func updateSettingsGroupTx(ctx context.Context, tx pgx.Tx, group string, clean json.RawMessage, now time.Time, version int64, updated *int64) error {
 	var query string
 	switch group {
+	case "seo":
+		query = `UPDATE site_settings SET seo=$1::jsonb,version=version+1,updated_at=$2 WHERE singleton=true AND version=$3 RETURNING version`
 	case "site":
 		query = `UPDATE site_settings SET site=$1::jsonb,version=version+1,updated_at=$2 WHERE singleton=true AND version=$3 RETURNING version`
 	case "home":
@@ -674,10 +681,12 @@ func (s *Service) GetCollection(ctx context.Context, actor platform.Actor) (Coll
 func (s *Service) GetPublic(ctx context.Context) (map[string]any, error) {
 	var site SiteGroupRequest
 	var home, footer, security map[string]any
+	var seo SEOSettings
+	var coverID string
 	var configured bool
-	err := s.pool.QueryRow(ctx, `SELECT site,home,footer_legal,security,
+	err := s.pool.QueryRow(ctx, `SELECT site,home,footer_legal,security,seo,COALESCE(cover.id,logo.id,''),
 		EXISTS(SELECT 1 FROM secret_settings WHERE name='turnstile_secret' AND octet_length(encrypted_value)>0)
-		FROM site_settings WHERE singleton`).Scan(&site, &home, &footer, &security, &configured)
+		FROM site_settings s`+seoAssetJoins+` WHERE singleton`).Scan(&site, &home, &footer, &security, &seo, &coverID, &configured)
 	if err != nil {
 		return nil, err
 	}
@@ -704,6 +713,15 @@ func (s *Service) GetPublic(ctx context.Context) (map[string]any, error) {
 	if site.LogoAssetID != nil && *site.LogoAssetID != "" {
 		logo = "/media/" + url.PathEscape(*site.LogoAssetID)
 	}
+	homeMode, _ := home["mode"].(string)
+	homeTarget, _ := home["url"].(string)
+	publicSEO := effectiveSEO(site, seo, coverID, s.publicBaseURL, HomeGroupRequest{Mode: homeMode, URL: &homeTarget})
+	if home["mode"] == "url" {
+		target, _ := home["url"].(string)
+		if HomeDestination(HomeGroupRequest{Mode: "url", URL: &target}, publicSEO.CanonicalOrigin, s.publicBaseURL) == "" {
+			home = map[string]any{"mode": "default", "html": nil, "url": nil}
+		}
+	}
 	footerItems, _ := footer["items"].([]any)
 	visible := make([]any, 0, len(footerItems))
 	for _, item := range footerItems {
@@ -718,7 +736,7 @@ func (s *Service) GetPublic(ctx context.Context) (map[string]any, error) {
 		bi, _ := b["sort"].(float64)
 		return ai < bi
 	})
-	return map[string]any{"site_name": site.SiteName, "logo_url": logo, "favicon_url": faviconURL(site), "turnstile": map[string]any{"site_key": siteKey, "enabled": security["turnstile_enabled"] == true && strings.TrimSpace(siteKey) != "" && configured, "login_action": "login", "register_action": "register"}, "registration_open": true, "registration_review": security["registration_review"] == true, "email_domain_restriction": map[string]any{"enabled": security["restrict_email_domains"], "domains": security["email_domains"]}, "home": home, "footer": visible, "legal_revisions": map[string]any{"terms": legal["terms"], "privacy": legal["privacy"]}}, nil
+	return map[string]any{"site_name": site.SiteName, "logo_url": logo, "favicon_url": faviconURL(site), "seo": publicSEO, "turnstile": map[string]any{"site_key": siteKey, "enabled": security["turnstile_enabled"] == true && strings.TrimSpace(siteKey) != "" && configured, "login_action": "login", "register_action": "register"}, "registration_open": true, "registration_review": security["registration_review"] == true, "email_domain_restriction": map[string]any{"enabled": security["restrict_email_domains"], "domains": security["email_domains"]}, "home": home, "footer": visible, "legal_revisions": map[string]any{"terms": legal["terms"], "privacy": legal["privacy"]}}, nil
 }
 
 func (s *Service) GetLegal(ctx context.Context, kind string) (map[string]any, error) {
