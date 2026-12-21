@@ -111,7 +111,7 @@ export function SiteImageField({ kind, asset, saved, update, markUpload }: {
         t(
           code === 'UPLOAD_TOO_LARGE' || code === 'UNSUPPORTED_MEDIA_TYPE'
             ? 'consoleSettings.logoTypeSize'
-            : 'consoleSettings.logoUploadFailed',
+            : kind === 'seo-cover' ? 'consoleSettings.seoCoverUploadFailed' : 'consoleSettings.logoUploadFailed',
         ),
       )
     } finally {

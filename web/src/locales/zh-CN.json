@@ -1131,6 +1131,7 @@
     "seoOriginFallback": "应用公共地址",
     "seoCover": "分享封面",
     "seoCoverPending": "PNG 或 JPEG，最多 5 MB，宽高不超过 4096 像素。留空使用站点标识或默认图标。上传后保存生效。",
+    "seoCoverUploadFailed": "分享封面上传失败，请重试。",
     "removeSeoCover": "移除封面",
     "undoSeoCover": "撤销封面修改",
     "seoPreview": "搜索和分享预览",

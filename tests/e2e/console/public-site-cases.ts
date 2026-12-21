@@ -256,10 +256,9 @@ export function registerPublicSiteTests({ seed, captcha, signIn }: Helpers) {
       } finally {
         await keepDocument.close()
       }
-      await visitor.route(destination, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Redirect destination</h1>' }))
-      await visitor.goto('/')
-      await expect(visitor).toHaveURL(destination)
-      await expect(visitor.getByRole('heading', { name: 'Redirect destination' })).toBeVisible()
+      const redirect = await visitor.request.get('/', { maxRedirects: 0 })
+      expect(redirect.status()).toBe(302)
+      expect(redirect.headers().location).toBe(destination)
     } finally {
       try {
         await restore()

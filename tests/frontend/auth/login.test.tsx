@@ -30,7 +30,7 @@ const server = setupServer(emptyNotifications,
   http.post('*/api/v1/auth/login', () => success(session)),
 )
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
+afterEach(() => { server.resetHandlers(); vi.unstubAllGlobals() })
 afterAll(() => server.close())
 
 function renderApp(path = '/login', queryClient = createQueryClient()) {
@@ -47,6 +47,30 @@ async function fillLogin() {
 }
 
 describe('merchant login', () => {
+  it.each(['/', '/?lang=en', '/legal/terms/?lang=en', '/legal/privacy', '/index.html?lang=en'])(
+    'requests a fresh public document after login to %s',
+    async (destination) => {
+      const replace = vi.fn()
+      vi.stubGlobal('location', { ...location, replace })
+      server.use(http.get('*/api/v1/public/legal/:kind', () => failure(404, 'NOT_FOUND')))
+      const router = renderApp('/login?redirect=' + encodeURIComponent(destination))
+      const actor = await fillLogin()
+      await actor.click(screen.getByRole('button', { name: '登录' }))
+      await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination))
+      expect(router.state.location.pathname).toBe('/login')
+    },
+  )
+
+  it('never requests an external document for an unsafe login redirect', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...location, replace })
+    const router = renderApp('/login?redirect=' + encodeURIComponent('//evil.test'))
+    const actor = await fillLogin()
+    await actor.click(screen.getByRole('button', { name: '登录' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'))
+    expect(replace).not.toHaveBeenCalled()
+  })
+
   it('keeps the password-change notice as the only status while public config is loading', async () => {
     let finish: (() => void) | undefined
     server.use(http.get('*/api/v1/public/config', async () => {

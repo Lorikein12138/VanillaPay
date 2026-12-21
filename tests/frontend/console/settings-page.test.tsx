@@ -170,12 +170,20 @@ function mount(path = '/console/settings') {
 }
 
 describe('console settings page', () => {
+  it('previews trimmed SEO descriptions and falls back for a blank description', async () => {
+    mount('/console/seo')
+    fireEvent.change(await screen.findByLabelText('中文描述'), { target: { value: '   \n ' } })
+    fireEvent.change(screen.getByLabelText('英文描述'), { target: { value: '  Payment collection  ' } })
+    expect(screen.getByText('VanillaPay 是自托管的个人收款系统，支持易支付协议兼容、自动匹配收款通知和订单管理。')).toBeVisible()
+    expect(screen.getByText('Payment collection', { selector: 'p' }).textContent).toBe('Payment collection')
+  })
+
   it('edits SEO in its own navigation page and saves both languages', async () => {
     const bodies = recordSaves()
     mount('/console/seo')
     expect(await screen.findByRole('heading', { name: 'SEO 设置' })).toBeVisible()
     expect(screen.queryByRole('navigation', { name: '设置分组' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('中文标题'), { target: { value: '收款服务' } })
+    fireEvent.change(await screen.findByLabelText('中文标题'), { target: { value: '收款服务' } })
     fireEvent.change(screen.getByLabelText('英文标题'), { target: { value: 'Payment service' } })
     fireEvent.change(screen.getByLabelText('中文描述'), { target: { value: '自动收款' } })
     fireEvent.change(screen.getByLabelText('英文描述'), { target: { value: 'Automatic collection' } })
@@ -940,6 +948,15 @@ describe('settings logo upload', () => {
     })
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(16)
     vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(16)
+  })
+
+  it('reports a sharing image upload failure using the cover label', async () => {
+    const upload = vi.spyOn(consoleApi, 'uploadSiteImage').mockRejectedValueOnce(new Error('upload failed'))
+    const actor = userEvent.setup()
+    mount('/console/seo')
+    await actor.upload(await screen.findByLabelText('分享封面'), file())
+    await waitFor(() => expect(upload).toHaveBeenCalledWith('seo-cover', expect.any(File), expect.any(AbortSignal)))
+    expect(await screen.findByText('分享封面上传失败，请重试。')).toBeVisible()
   })
 
   it('cancels a pending replacement when removing the logo and saves null', async () => {

@@ -253,7 +253,7 @@ test.describe('foundation bootstrap', () => {
             },
             { language, theme },
           )
-          await page.goto(path)
+          await page.goto(path === '/' && language === 'en' ? '/?lang=en' : path)
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
           await expect(page.locator('html')).toHaveAttribute('lang', language)
           if (theme === 'system') {

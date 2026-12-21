@@ -59,7 +59,7 @@ export function SEOForm({ value, settings, update, setUploading, errorText }: {
               </div>
             </div>
             <p className="mb-0 mt-2 whitespace-pre-wrap text-label text-text-2">
-              {value.description[locale] || (settings.home.mode === 'default' ? t(`consoleSettings.seoDefaultDescription_${locale}`, { name: settings.site.site_name }) : '')}
+              {value.description[locale].trim() || (settings.home.mode === 'default' ? t(`consoleSettings.seoDefaultDescription_${locale}`, { name: settings.site.site_name }) : '')}
             </p>
           </div>
         ))}
