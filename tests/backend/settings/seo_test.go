@@ -1,0 +1,152 @@
+package settings
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/xml"
+	"image"
+	"image/png"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"vanillapay/internal/httpx"
+	"vanillapay/internal/platform"
+	"vanillapay/tests/backend/testsupport"
+)
+
+func TestHTTP_SEOSettingsAndIndex(t *testing.T) {
+	db := testsupport.NewDatabase(t)
+	fixture := testsupport.NewHTTPFixture(t, db)
+	admin := bootstrapRecoveryAdmin(t, fixture, "seo-settings")
+	initial := fixture.Request(t, http.MethodGet, "/api/v1/public/config", nil, "guest")
+	if !strings.Contains(initial.Body.String(), "自托管") || !strings.Contains(initial.Body.String(), "self-hosted") || !strings.Contains(initial.Body.String(), "apple-touch-icon.png") {
+		t.Fatalf("default public SEO is incomplete: %s", initial.Body.String())
+	}
+	value := map[string]any{"title": map[string]string{"zh_CN": "安全</script><script>alert(1)</script>", "en": "English title"}, "description": map[string]string{"zh_CN": "描述", "en": "English description"}, "canonical_origin": "https://canonical.example.test", "cover_asset_id": nil}
+	version := recoverySettingsVersion(t, fixture)
+	response := updateSettingsGroupHTTP(t, fixture, admin, "seo", value)
+	assertRecoveryAPIError(t, response, http.StatusOK, "")
+	stale := fixture.Request(t, http.MethodPut, "/api/v1/console/settings/seo", map[string]any{"expected_version": version, "value": value}, admin)
+	assertRecoveryAPIError(t, stale, http.StatusConflict, "VERSION_CONFLICT")
+	guest := fixture.Request(t, http.MethodPut, "/api/v1/console/settings/seo", map[string]any{"expected_version": version, "value": value}, "guest")
+	if guest.Code != 401 && guest.Code != 403 {
+		t.Fatalf("guest update = %d", guest.Code)
+	}
+
+	shell, err := os.ReadFile("../../../web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpx.NewRouterWithAssets(fixture.App, fstest.MapFS{"index.html": &fstest.MapFile{Data: shell}})
+	raw := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://untrusted.example.test"+path, nil)
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		return res
+	}
+	if r := raw(http.MethodGet, "/?utm_source=tracking&lang=en"); r.Code != 200 || !strings.Contains(r.Body.String(), "https://canonical.example.test/?lang=en") || !strings.Contains(r.Body.String(), "English title") || strings.Contains(r.Body.String(), "untrusted.example.test") {
+		t.Fatalf("English raw HTML status=%d body=%s", r.Code, r.Body.String())
+	}
+	if r := raw(http.MethodGet, "/index.html?lang=en"); r.Code != 301 || r.Header().Get("Location") != "/?lang=en" {
+		t.Fatalf("duplicate home path = %d %s", r.Code, r.Header().Get("Location"))
+	}
+	if r := raw(http.MethodGet, "/?lang=und"); !strings.Contains(r.Body.String(), `<html lang="zh-CN"`) || strings.Contains(r.Body.String(), "?lang=und") {
+		t.Fatalf("unknown language did not fall back to Chinese: %s", r.Body.String())
+	}
+	if r := raw(http.MethodGet, "/"); strings.Contains(r.Body.String(), "<script>alert(1)</script>") || !strings.Contains(r.Body.String(), "application/ld+json") {
+		t.Fatalf("HTML or JSON-LD escaping failed: %s", r.Body.String())
+	}
+	for _, path := range []string{"/dashboard", "/orders/known-trade", "/console/merchants/42", "/pay/trade", "/console/seo"} {
+		r := raw(http.MethodGet, path)
+		if r.Code != 200 || r.Header().Get("X-Robots-Tag") != "noindex, nofollow" || strings.Contains(r.Body.String(), "og:title") {
+			t.Errorf("private %s status=%d, headers=%v", path, r.Code, r.Header())
+		}
+	}
+	if r := raw(http.MethodGet, "/unknown-route"); r.Code != 404 || r.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("unknown returned %d / %s", r.Code, r.Header().Get("X-Robots-Tag"))
+	}
+	if r := raw(http.MethodHead, "/?lang=en"); r.Code != 200 || r.Body.Len() != 0 {
+		t.Fatalf("HEAD status %d body=%d", r.Code, r.Body.Len())
+	}
+	if r := raw(http.MethodGet, "/sitemap.xml"); r.Code != 200 || !strings.Contains(r.Body.String(), "https://canonical.example.test/?lang=en") || strings.Contains(r.Body.String(), "/legal/") {
+		t.Fatalf("sitemap %d %s", r.Code, r.Body.String())
+	}
+	if r := raw(http.MethodGet, "/sitemap.xml"); xml.Unmarshal(r.Body.Bytes(), new(struct {
+		XMLName xml.Name `xml:"urlset"`
+	})) != nil {
+		t.Fatalf("malformed XML: %s", r.Body.String())
+	}
+	if r := raw(http.MethodGet, "/legal/terms"); r.Code != 404 || r.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("unpublished legal %d", r.Code)
+	}
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "footer_legal", map[string]any{"items": []any{}, "terms": map[string]string{"zh_CN": "条款 & <safe>", "en": ""}, "privacy": map[string]string{"zh_CN": "隐私", "en": "Privacy"}}), 200, "")
+	if r := raw(http.MethodGet, "/legal/terms?lang=en"); r.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("untranslated terms header = %s", r.Header().Get("X-Robots-Tag"))
+	}
+	if r := raw(http.MethodGet, "/sitemap.xml"); strings.Contains(r.Body.String(), "/legal/terms?lang=en") || !strings.Contains(r.Body.String(), "/legal/privacy?lang=en") {
+		t.Fatalf("legal sitemap=%s", r.Body.String())
+	}
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "home", map[string]any{"mode": "html", "html": "<script>customContent()</script>", "url": nil}), 200, "")
+	if r := raw(http.MethodGet, "/?lang=en"); strings.Contains(r.Body.String(), "customContent()") || strings.Contains(r.Body.String(), "hreflang") {
+		t.Fatalf("custom HTML escaped sandbox = %s", r.Body.String())
+	}
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "home", map[string]any{"mode": "url", "html": nil, "url": "https://external.example.test/"}), 200, "")
+	if r := raw(http.MethodGet, "/"); r.Code != 302 || r.Header().Get("Location") != "https://external.example.test/" {
+		t.Fatalf("URL redirect=%d %s", r.Code, r.Header().Get("Location"))
+	}
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "home", map[string]any{"mode": "url", "html": nil, "url": "https://canonical.example.test/index.html?lang=en"}), 200, "")
+	if r := raw(http.MethodGet, "/"); r.Code != 200 {
+		t.Fatalf("self redirect returned %d", r.Code)
+	}
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "home", map[string]any{"mode": "url", "html": nil, "url": "https://pay.example.test/./index.html?lang=en"}), 200, "")
+	if r := raw(http.MethodGet, "/"); r.Code != 200 {
+		t.Fatalf("PublicBaseURL self redirect returned %d", r.Code)
+	}
+	var uploaded bytes.Buffer
+	form := multipart.NewWriter(&uploaded)
+	file, err := form.CreateFormFile("file", "cover.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewNRGBA(image.Rect(0, 0, 600, 315))); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upload := fixture.RequestWithHeaders(t, http.MethodPost, "/api/v1/console/assets/seo-cover", bytes.NewReader(uploaded.Bytes()), admin, http.Header{"Content-Type": {form.FormDataContentType()}})
+	var uploadedAsset struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(upload.Body.Bytes(), &uploadedAsset); err != nil || upload.Code != 201 || uploadedAsset.Data["asset_id"] == "" {
+		t.Fatalf("upload cover status %d %s", upload.Code, upload.Body.String())
+	}
+	value["cover_asset_id"] = uploadedAsset.Data["asset_id"]
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "seo", value), 200, "")
+	coverURL := uploadedAsset.Data["url"]
+	if r := raw(http.MethodGet, "/"); !strings.Contains(r.Body.String(), "https://canonical.example.test"+coverURL) {
+		t.Fatalf("share cover missing from original HTML")
+	}
+	if r := raw(http.MethodGet, coverURL); r.Code != 200 || r.Header().Get("X-Robots-Tag") != "" {
+		t.Fatalf("cover not publicly accessible: %d", r.Code)
+	}
+
+	merchantID, _ := db.SeedMerchant(t)
+	qr, err := fixture.App.Services.Settings.UploadQR(t.Context(), platform.Actor{Role: "merchant", SubjectID: merchantID, MerchantID: merchantID}, "alipay", bytes.NewReader(qrPNG(t, "https://qr.alipay.com/seo-private")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value["cover_asset_id"] = qr.AssetID
+	assertRecoveryAPIError(t, updateSettingsGroupHTTP(t, fixture, admin, "seo", value), 400, "VALIDATION_ERROR")
+	var snapshot map[string]json.RawMessage
+	response = fixture.Request(t, http.MethodGet, "/api/v1/public/config", nil, "guest")
+	if err := json.Unmarshal(response.Body.Bytes(), &snapshot); err != nil || strings.Contains(string(snapshot["data"]), *qr.AssetID) {
+		t.Fatalf("private asset exposed in public config, err=%v", err)
+	}
+}

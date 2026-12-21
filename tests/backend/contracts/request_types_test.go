@@ -108,6 +108,7 @@ func TestOpenAPI_JSONRequestTypes(t *testing.T) {
 						variants = map[string]any{
 							"SiteGroup":             settings.SiteGroupRequest{},
 							"Home":                  settings.HomeGroupRequest{},
+							"SEOSettings":           settings.SEOSettings{},
 							"SettingsFooterLegal":   settings.FooterLegal{}, // Recurses into FooterItem.Label and FooterItem.Text.
 							"MailSettingsInput":     settings.MailGroupRequest{},
 							"SecuritySettingsInput": settings.SecurityGroupRequest{},    // Includes the optional proof for enabling or changing Turnstile.

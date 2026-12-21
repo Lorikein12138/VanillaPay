@@ -450,6 +450,7 @@ type SiteSetting struct {
 	Billing     []byte             `json:"billing"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	Risk        []byte             `json:"risk"`
+	Seo         []byte             `json:"seo"`
 }
 
 type Subscription struct {

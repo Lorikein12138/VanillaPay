@@ -33,8 +33,9 @@ import (
 const maxImageBytes = 5 << 20
 
 type MediaFile struct {
-	Reader io.ReadCloser
-	MIME   string
+	Private bool
+	Reader  io.ReadCloser
+	MIME    string
 }
 
 func (s *Service) UploadQR(ctx context.Context, actor platform.Actor, channel string, src io.Reader) (QRDTO, error) {
@@ -79,8 +80,12 @@ func (s *Service) UploadFavicon(ctx context.Context, actor platform.Actor, src i
 	return s.uploadSiteImage(ctx, actor, src, "favicon")
 }
 
+func (s *Service) UploadSEOCover(ctx context.Context, actor platform.Actor, src io.Reader) (map[string]string, error) {
+	return s.uploadSiteImage(ctx, actor, src, "seo_cover")
+}
+
 func (s *Service) uploadSiteImage(ctx context.Context, actor platform.Actor, src io.Reader, kind string) (map[string]string, error) {
-	if actor.Role != "admin" {
+	if actor.Role != "admin" || actor.RecoveryOnly {
 		return nil, &platform.Error{Code: "FORBIDDEN", HTTPStatus: 403}
 	}
 	data, format, img, err := readCleanImage(src)
@@ -298,7 +303,7 @@ func (s *Service) openInlineQR(r *http.Request, assetID, trade, expiry, signatur
 	if err != nil {
 		return MediaFile{}, err
 	}
-	return MediaFile{Reader: file, MIME: mime}, nil
+	return MediaFile{Reader: file, MIME: mime, Private: true}, nil
 }
 
 func (s *Service) openAsset(ctx context.Context, assetID string, merchantID int64, tradeNo, expiry, signature, checkoutToken string) (MediaFile, error) {
@@ -311,7 +316,7 @@ func (s *Service) openAsset(ctx context.Context, assetID string, merchantID int6
 	if !active && kind != "qr" {
 		return MediaFile{}, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}
 	}
-	allowed := (kind == "logo" || kind == "favicon") && owner == nil
+	allowed := (kind == "logo" || kind == "favicon" || kind == "seo_cover") && owner == nil
 	if owner != nil && merchantID == *owner {
 		allowed = true
 	}
@@ -342,7 +347,7 @@ func (s *Service) openAsset(ctx context.Context, assetID string, merchantID int6
 	if err != nil {
 		return MediaFile{}, err
 	}
-	return MediaFile{Reader: file, MIME: mime}, nil
+	return MediaFile{Reader: file, MIME: mime, Private: owner != nil || kind == "qr"}, nil
 }
 
 func (s *Service) openMediaPath(path string) (*os.File, error) {

@@ -140,6 +140,8 @@ func ValidateGroup(group string, value json.RawMessage) (json.RawMessage, map[st
 	}
 	secrets := map[string]json.RawMessage{}
 	switch group {
+	case "seo":
+		return validateSEOGroup(value)
 	case "site":
 		var v SiteGroupRequest
 		if err := decodeGroup(value, &v); err != nil {

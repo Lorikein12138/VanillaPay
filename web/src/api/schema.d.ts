@@ -920,7 +920,7 @@ export interface paths {
         get?: never;
         /**
          * PUT /api/v1/console/settings/{group}
-         * @description group 为 site/home/footer_legal/mail/security/payment/risk/billing。正常会话为管理员；security 还接受修复专用恢复会话 + CSRF，仅允许修复 Turnstile。
+         * @description group 为 site/home/seo/footer_legal/mail/security/payment/risk/billing。正常会话为管理员；security 还接受修复专用恢复会话 + CSRF，仅允许修复 Turnstile。
          */
         put: operations["put_api_v1_console_settings_group"];
         post?: never;
@@ -992,6 +992,23 @@ export interface paths {
         put?: never;
         /** POST /api/v1/console/assets/favicon */
         post: operations["post_api_v1_console_assets_favicon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/assets/seo-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /api/v1/console/assets/seo-cover */
+        post: operations["post_api_v1_console_assets_seo_cover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1890,14 +1907,51 @@ export interface paths {
         };
         /**
          * GET /media/{asset_id}
-         * @description 公开 logo 无需鉴权；商户私有二维码需要所属商户会话，或有效的 checkout trade_no/expires/signature。
+         * @description 公开 logo、favicon 和 SEO 封面无需鉴权；商户私有二维码需要所属商户会话，或有效的 checkout trade_no/expires/signature。
          */
         get: operations["get_media_asset_id"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
-        head?: never;
+        /** HEAD /media/{asset_id} */
+        head: operations["head_media_asset_id"];
+        patch?: never;
+        trace?: never;
+    };
+    "/robots.txt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /robots.txt */
+        get: operations["get_robots_txt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** HEAD /robots.txt */
+        head: operations["head_robots_txt"];
+        patch?: never;
+        trace?: never;
+    };
+    "/sitemap.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /sitemap.xml */
+        get: operations["get_sitemap_xml"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** HEAD /sitemap.xml */
+        head: operations["head_sitemap_xml"];
         patch?: never;
         trace?: never;
     };
@@ -2576,7 +2630,7 @@ export interface components {
             /** Format: int64 */
             affected_merchants: number;
             group: string;
-            value: components["schemas"]["SiteGroup"] | components["schemas"]["Home"] | components["schemas"]["SettingsFooterLegal"] | components["schemas"]["MailSettings"] | components["schemas"]["SecuritySettingsUpdate"] | components["schemas"]["SettingsGroupBounds"] | components["schemas"]["PaymentRisk"] | components["schemas"]["BillingSettingsUpdate"];
+            value: components["schemas"]["SiteGroup"] | components["schemas"]["Home"] | components["schemas"]["SEOSettings"] | components["schemas"]["SettingsFooterLegal"] | components["schemas"]["MailSettings"] | components["schemas"]["SecuritySettingsUpdate"] | components["schemas"]["SettingsGroupBounds"] | components["schemas"]["PaymentRisk"] | components["schemas"]["BillingSettingsUpdate"];
             /** Format: int64 */
             version: number;
         };
@@ -2606,7 +2660,7 @@ export interface components {
         SettingsUpdateGroup: {
             /** Format: int64 */
             expected_version: number;
-            value: components["schemas"]["SiteGroup"] | components["schemas"]["Home"] | components["schemas"]["SettingsFooterLegal"] | components["schemas"]["MailSettingsInput"] | components["schemas"]["SecuritySettingsInput"] | components["schemas"]["RecoverySecurityInput"] | components["schemas"]["SettingsGroupBounds"] | components["schemas"]["PaymentRisk"] | components["schemas"]["BillingSettingsInput"];
+            value: components["schemas"]["SiteGroup"] | components["schemas"]["Home"] | components["schemas"]["SEOSettings"] | components["schemas"]["SettingsFooterLegal"] | components["schemas"]["MailSettingsInput"] | components["schemas"]["SecuritySettingsInput"] | components["schemas"]["RecoverySecurityInput"] | components["schemas"]["SettingsGroupBounds"] | components["schemas"]["PaymentRisk"] | components["schemas"]["BillingSettingsInput"];
         };
         SubscriptionAdminPurchaseDTO: {
             cashier_url: string | null;
@@ -2794,6 +2848,21 @@ export interface components {
             html: string | null;
             url: string | null;
         };
+        SEOSettings: {
+            title: components["schemas"]["SettingsLanguageText"];
+            description: components["schemas"]["SettingsLanguageText"];
+            /** @description HTTPS 站点 origin，空值继承应用公共地址。 */
+            canonical_origin: string;
+            cover_asset_id: string | null;
+        };
+        PublicSEO: {
+            title: components["schemas"]["SettingsLanguageText"];
+            description: components["schemas"]["SettingsLanguageText"];
+            /** @description 实际用于生成规范网址的站点 origin。 */
+            canonical_origin: string;
+            /** @description 实际分享封面的同源路径。 */
+            cover_url: string;
+        };
         PublicConfig: {
             site_name: string;
             logo_url: string;
@@ -2812,6 +2881,7 @@ export interface components {
                 enabled: boolean;
                 domains: string[] | null;
             };
+            seo: components["schemas"]["PublicSEO"];
             home: components["schemas"]["Home"];
             footer: components["schemas"]["SettingsFooterItem"][] | null;
             legal_revisions: {
@@ -2876,6 +2946,7 @@ export interface components {
             /** Format: int64 */
             version: number;
             site: components["schemas"]["SiteGroup"];
+            seo: components["schemas"]["SEOSettings"];
             home: components["schemas"]["Home"];
             footer_legal: components["schemas"]["SettingsFooterLegal"];
             mail: components["schemas"]["MailSettings"];
@@ -5424,7 +5495,7 @@ export interface operations {
                 Origin: string;
             };
             path: {
-                group: "site" | "home" | "footer_legal" | "mail" | "security" | "payment" | "risk" | "billing";
+                group: "site" | "home" | "seo" | "footer_legal" | "mail" | "security" | "payment" | "risk" | "billing";
             };
             cookie?: never;
         };
@@ -5565,6 +5636,47 @@ export interface operations {
         };
     };
     post_api_v1_console_assets_favicon: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessEnvelope"] & {
+                        data?: {
+                            asset_id: string;
+                            url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            415: components["responses"]["Error415"];
+            500: components["responses"]["Error500"];
+        };
+    };
+    post_api_v1_console_assets_seo_cover: {
         parameters: {
             query?: never;
             header: {
@@ -7492,6 +7604,157 @@ export interface operations {
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
             500: components["responses"]["Error500"];
+        };
+    };
+    head_media_asset_id: {
+        parameters: {
+            query?: {
+                trade_no?: string;
+                expires?: string;
+                signature?: string;
+                inline?: string;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 图片响应头 */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求参数错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 禁止访问 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未找到图片 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_robots_txt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 抓取规则 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    head_robots_txt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 抓取规则响应头 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_sitemap_xml: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公开可索引页面列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            /** @description 暂时无法生成站点地图 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    head_sitemap_xml: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 站点地图响应头 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 暂时无法生成站点地图 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_submit_php: {
