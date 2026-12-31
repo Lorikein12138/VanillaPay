@@ -1,3 +1,5 @@
+import { useLocalAction } from '@/lib/useLocalAction'
+import { DateTime } from '@/components/DateTime'
 import { merchantsQuery } from '@/app/portal-queries'
 import { useResetPortalCursors } from '@/app/portal-cursors'
 import { SelectOption } from '@/components/ui/select'
@@ -14,10 +16,9 @@ import { Card, Page, PageHeader } from '@/components/ui/layout'
 import { FormStack } from '@/components/ui/auth-screen'
 import { RecordLink, RecordResults, Records, RecordText } from '@/components/ui/records'
 import { AccountError, AccountField, validPassword, validUsername } from '@/features/auth/account-shared'
-import { useLocalAction } from '@/features/merchant/CollectionParts'
-import { OrderTime } from '@/features/merchant/OrderParts'
 import { Choice, MerchantStatus } from './ManageParts'
-import { approvalStates, invalidateConsole, planName, type MerchantFilters } from './manage-data'
+import { approvalStates, invalidateConsole, planName } from './manage-data'
+import { type MerchantFilters } from '@/app/portal-filters'
 
 export function MerchantsPage({ filters, onFilters }: { filters: MerchantFilters; onFilters: (filters: MerchantFilters) => void }) {
   const { t, i18n } = useTranslation(), [create, setCreate] = useState(false)
@@ -42,7 +43,7 @@ export function MerchantsPage({ filters, onFilters }: { filters: MerchantFilters
       <Records items={items} id={(item) => item.id} label={t('manage.merchants')} columns={[
         { label: t('manage.merchant'), value: (item) => <><RecordText>{item.username}</RecordText><RecordText secondary>{item.email} · {item.pid}</RecordText></> },
         { label: t('manage.plan'), value: (item) => planName(item.subscription.plan, i18n.language) || t('manage.none') },
-        { label: t('manage.expiry'), value: (item) => <OrderTime value={item.subscription.expires_at} /> },
+        { label: t('manage.expiry'), value: (item) => <DateTime value={item.subscription.expires_at} /> },
         { label: t('manage.device'), value: (item) => <DeviceStatus status={item.device.health_status} /> },
         { label: t('manage.status'), value: (item) => <MerchantStatus banned={item.banned} approval={item.approval_state} /> },
         { label: t('manage.manage'), value: (item) => <RecordLink to={'/console/merchants/' + item.id}>{t('manage.manage')}</RecordLink> },

@@ -1,3 +1,5 @@
+import { money } from '@/lib/money'
+import { DateTime } from '@/components/DateTime'
 import { useQuery } from '@tanstack/react-query'
 import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,9 +15,9 @@ import { RecordLink } from '@/components/ui/records'
 import { cn } from '@/lib/utils'
 import { OrderActionDialog } from './OrderActionDialog'
 import { FormHint } from '@/components/ui/auth-screen'
-import { availableOrderActions, orderErrorKey, type OrderFilters } from './orders-data'
-import { money } from './overview-data'
-import { OrderChannel, OrderStatus, OrderTime, TestBadge } from './OrderParts'
+import { availableOrderActions, orderErrorKey } from './orders-data'
+import { type OrderFilters } from '@/app/portal-filters'
+import { OrderChannel, OrderStatus, TestBadge } from './OrderParts'
 import { useOrderActions } from './useOrderActions'
 
 type Detail = components['schemas']['OrderDetail']
@@ -173,9 +175,9 @@ function OrderInformation({ detail, merchant }: { detail: Detail; merchant?: Rea
         { label: t('merchant.overview.product'), value: order.name },
         { label: t('merchant.orders.outTradeNo'), value: <Identifier value={order.out_trade_no} /> },
         { label: t('merchant.orders.originalAmount'), value: adjusted ? money(order.original_cents, language) : null },
-        { label: t('merchant.overview.createdAt'), value: <OrderTime value={order.created_at} /> },
-        { label: t('merchant.orders.paidAt'), value: order.paid_at && <OrderTime value={order.paid_at} /> },
-        { label: t('merchant.orders.expiresAt'), value: order.expires_at && <OrderTime value={order.expires_at} /> },
+        { label: t('merchant.overview.createdAt'), value: <DateTime value={order.created_at} /> },
+        { label: t('merchant.orders.paidAt'), value: order.paid_at && <DateTime value={order.paid_at} /> },
+        { label: t('merchant.orders.expiresAt'), value: order.expires_at && <DateTime value={order.expires_at} /> },
         { label: t('merchant.orders.purpose'), value: t(order.purpose === 'subscription' ? 'merchant.orders.subscription' : 'merchant.orders.external') },
         { label: t('merchant.orders.protocol'), value: order.protocol },
         { label: t('merchant.orders.productId'), value: order.product_id, mono: true },
@@ -201,10 +203,10 @@ function RefundInformation({ detail }: { detail: Detail }) {
           items={[
             { label: t('merchant.orders.refundStatus'), value: t(`merchant.orders.refundStatusValues.${refund.status}`, { defaultValue: refund.status }) },
             { label: t('merchant.orders.refundAmount'), value: money(refund.amount_cents, language) },
-            { label: t('merchant.orders.requestedAt'), value: <OrderTime value={refund.requested_at} /> },
+            { label: t('merchant.orders.requestedAt'), value: <DateTime value={refund.requested_at} /> },
             { label: t('merchant.orders.refundId'), value: refund.id, mono: true },
             { label: t('merchant.orders.refundOutNo'), value: refund.out_refund_no, mono: true },
-            { label: t('merchant.orders.handledAt'), value: refund.handled_at && <OrderTime value={refund.handled_at} /> },
+            { label: t('merchant.orders.handledAt'), value: refund.handled_at && <DateTime value={refund.handled_at} /> },
             { label: t('merchant.orders.handledBy'), value: refund.handled_by },
             { label: t('merchant.orders.reason'), value: refund.reason, wide: true },
           ]}
@@ -214,7 +216,7 @@ function RefundInformation({ detail }: { detail: Detail }) {
       )}
       {order.refunded_at && (
         <p className="m-0 mt-4 text-label text-text-2">
-          {t('merchant.orders.refundedAt')} · <OrderTime value={order.refunded_at} />
+          {t('merchant.orders.refundedAt')} · <DateTime value={order.refunded_at} />
         </p>
       )}
     </>
@@ -239,12 +241,12 @@ function CallbackAttempts({ detail }: { detail: Detail }) {
             </SubsectionTitle>
             <DetailList
               items={[
-                { label: t('merchant.orders.startedAt'), value: <OrderTime value={attempt.started_at} /> },
-                { label: t('merchant.orders.finishedAt'), value: attempt.finished_at && <OrderTime value={attempt.finished_at} /> },
+                { label: t('merchant.orders.startedAt'), value: <DateTime value={attempt.started_at} /> },
+                { label: t('merchant.orders.finishedAt'), value: attempt.finished_at && <DateTime value={attempt.finished_at} /> },
                 { label: t('merchant.orders.duration'), value: attempt.duration_ms === null ? null : `${attempt.duration_ms} ms` },
                 { label: t('merchant.orders.httpStatus'), value: attempt.http_status, mono: true },
                 { label: t('merchant.orders.errorCode'), value: attempt.error_code, mono: true },
-                { label: t('merchant.orders.nextAttempt'), value: attempt.next_attempt_at && <OrderTime value={attempt.next_attempt_at} /> },
+                { label: t('merchant.orders.nextAttempt'), value: attempt.next_attempt_at && <DateTime value={attempt.next_attempt_at} /> },
                 { label: t('merchant.orders.target'), value: attempt.url_redacted, mono: true, wide: true },
               ]}
             />

@@ -13,8 +13,8 @@ import (
 )
 
 func TestHTTP_IdentityRemainingAcceptance(t *testing.T) {
-	var concurrentBootstrapLosers int
-	t.Run("V06.B.r01/v01", func(t *testing.T) {
+	runBootstrap := func(t *testing.T) int {
+		t.Helper()
 		db := testsupport.NewDatabase(t)
 		merchantID, _ := db.SeedMerchant(t)
 		fixture := testsupport.NewHTTPFixture(t, db)
@@ -56,7 +56,7 @@ func TestHTTP_IdentityRemainingAcceptance(t *testing.T) {
 		close(responses)
 
 		var winners int
-		alreadyInitialized := &concurrentBootstrapLosers
+		var alreadyInitialized int
 		var winner string
 		for result := range responses {
 			if result.err != nil {
@@ -102,13 +102,13 @@ func TestHTTP_IdentityRemainingAcceptance(t *testing.T) {
 				if result.status != http.StatusConflict {
 					t.Errorf("losing bootstrap status=%d, want %d", result.status, http.StatusConflict)
 				}
-				(*alreadyInitialized)++
+				alreadyInitialized++
 				continue
 			}
 			t.Fatalf("concurrent bootstrap outcome for %s = %s", result.client, result.body)
 		}
-		if winners != 1 || *alreadyInitialized != 1 {
-			t.Fatalf("concurrent bootstrap winners=%d already_initialized=%d; want one each", winners, *alreadyInitialized)
+		if winners != 1 || alreadyInitialized != 1 {
+			t.Fatalf("concurrent bootstrap winners=%d already_initialized=%d; want one each", winners, alreadyInitialized)
 		}
 		var adminCount int
 		if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM admins WHERE id=1`).Scan(&adminCount); err != nil || adminCount != 1 {
@@ -122,10 +122,14 @@ func TestHTTP_IdentityRemainingAcceptance(t *testing.T) {
 		if me.Code != http.StatusOK {
 			t.Fatalf("successful bootstrap cookie did not authenticate console/me: status=%d body=%s", me.Code, me.Body.String())
 		}
+		return alreadyInitialized
+	}
+	t.Run("V06.B.r01/v01", func(t *testing.T) {
+		runBootstrap(t)
 	})
 	t.Run("V06.B.r01/v02", func(t *testing.T) {
-		if concurrentBootstrapLosers != 1 {
-			t.Fatalf("concurrent bootstrap ALREADY_INITIALIZED losers=%d, want exactly one", concurrentBootstrapLosers)
+		if losers := runBootstrap(t); losers != 1 {
+			t.Fatalf("concurrent bootstrap ALREADY_INITIALIZED losers=%d, want exactly one", losers)
 		}
 	})
 

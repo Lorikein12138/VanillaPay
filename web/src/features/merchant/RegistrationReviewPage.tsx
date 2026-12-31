@@ -1,14 +1,14 @@
+import { useLocalAction } from '@/lib/useLocalAction'
+import { usePortalAccount } from '@/features/auth/AccountProvider'
 import { useTranslation } from 'react-i18next'
 import { StatusDot } from '@/components/StatusDot'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { authErrorKey } from '@/features/auth/errors'
-import { useLocalAction } from './CollectionParts'
-import { useMerchantAccount } from './AccountProvider'
 
 export function RegistrationReviewPage() {
   const { t } = useTranslation()
-  const account = useMerchantAccount()!
+  const account = usePortalAccount()!
   const action = useLocalAction()
   const rejected = account.user.approval_state === 'rejected'
   return <section className="flex max-w-xl flex-col items-start gap-5">

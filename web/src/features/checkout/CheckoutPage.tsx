@@ -1,3 +1,4 @@
+import { money } from '@/lib/money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Globe, Monitor, Moon, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +9,6 @@ import { Notice } from '@/components/ui/notice'
 import {
   ChannelBadge, ChannelOption, PaymentAmount, paymentHeadingClass, sortChannels, PaymentOrder, PaymentQR, PaymentResult, PaymentShell,
 } from '@/components/ui/payment'
-import { money } from '@/features/merchant/overview-data'
 import { Turnstile } from '@/features/auth/Turnstile'
 import { changeLanguage } from '@/lib/i18n'
 import { setTheme, useTheme } from '@/lib/theme'

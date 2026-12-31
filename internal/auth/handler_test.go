@@ -11,6 +11,7 @@ import (
 
 func TestUnit_WriteResultSuccessEnvelopeIncludesNullError(t *testing.T) {
 	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("X-Request-ID", "  header-id  ")
 		writeResult(w, r, map[string]any{"ready": true}, nil, http.StatusOK)
 	}))
 	response := httptest.NewRecorder()
@@ -25,7 +26,7 @@ func TestUnit_WriteResultSuccessEnvelopeIncludesNullError(t *testing.T) {
 	if got := string(body["error"]); got != "null" {
 		t.Fatalf("error field=%s, want null", got)
 	}
-	if len(body["data"]) == 0 || len(body["request_id"]) == 0 {
-		t.Fatalf("success envelope omitted data or request_id: %s", response.Body.String())
+	if len(body["data"]) == 0 || string(body["request_id"]) != `"header-id"` {
+		t.Fatalf("expected data and trimmed request ID from header: %s", response.Body.String())
 	}
 }

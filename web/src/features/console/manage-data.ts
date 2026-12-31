@@ -1,11 +1,10 @@
+import type { MerchantFilters, PurchaseFilters } from '@/app/portal-filters'
+import { yuanToCents } from '@/lib/money'
 import { readRFC3339 } from '@/lib/date-time'
 import { type QueryClient } from '@tanstack/react-query'
-import type { components, operations } from '@/api/schema'
-import { yuanToCents } from '@/features/merchant/collection-data'
+import type { components } from '@/api/schema'
 
 export type Schema = components['schemas']
-export type MerchantFilters = Pick<NonNullable<operations['get_api_v1_console_merchants']['parameters']['query']>, 'query' | 'banned' | 'subscription_active' | 'approval_state'>
-export type PurchaseFilters = Pick<NonNullable<operations['get_api_v1_console_purchases']['parameters']['query']>, 'start' | 'end' | 'state' | 'merchant_id' | 'plan_id'>
 export const channels = ['alipay', 'wxpay'] as const
 export const purchaseStates = ['pending', 'paid', 'expired', 'cancelled', 'refunded'] as const
 export const approvalStates = ['pending', 'approved', 'rejected'] as const

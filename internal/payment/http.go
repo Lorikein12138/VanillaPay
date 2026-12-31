@@ -30,6 +30,7 @@ import (
 
 type Handler struct {
 	Service           *Service
+	Orders            *portal.Service
 	PublicBaseURL     string
 	TrustedProxyCIDRs []netip.Prefix
 }
@@ -310,11 +311,11 @@ func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 	trade := chi.URLParam(r, "tradeNo")
 	risk, err := readCheckoutRisk(r.Context(), h.Service.pool, h.realIP(r))
 	if err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	dto, err := h.checkoutData(r.Context(), trade, risk.SiteKey, platform.CheckoutCookieToken(r, trade), true)
-	httpJSON(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 func (h *Handler) SelectCheckoutChannel(w http.ResponseWriter, r *http.Request) {
 	var req CheckoutChannelRequest
@@ -322,17 +323,17 @@ func (h *Handler) SelectCheckoutChannel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !h.sameOrigin(r) {
-		httpJSON(w, r, nil, apiErr("CSRF_FAILED", 403), 200)
+		platform.WriteResult(w, r, nil, apiErr("CSRF_FAILED", 403), 200)
 		return
 	}
 	ip := h.realIP(r)
 	if _, err := readCheckoutRisk(r.Context(), h.Service.pool, ip); err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	trade := chi.URLParam(r, "tradeNo")
 	dto, err := h.Service.selectChannel(r.Context(), trade, req.Channel, ip, platform.CheckoutCookieToken(r, trade))
-	httpJSON(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) sameOrigin(r *http.Request) bool {
@@ -506,17 +507,17 @@ func (h *Handler) ListOrders(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
 	q, err := parseOrderFilter(r)
 	if err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
-	page, err := portal.NewService(h.Service.pool, h.Service.key, h.Service.clock, h.Service.random).ListOrders(r.Context(), actor, q)
-	httpJSON(w, r, page, err, 200)
+	page, err := h.Orders.ListOrders(r.Context(), actor, q)
+	platform.WriteResult(w, r, page, err, 200)
 }
 
 func (h *Handler) OrderDetail(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
-	dto, err := portal.NewService(h.Service.pool, h.Service.key, h.Service.clock, h.Service.random).OrderDetail(r.Context(), actor, chi.URLParam(r, "trade_no"))
-	httpJSON(w, r, dto, err, 200)
+	dto, err := h.Orders.OrderDetail(r.Context(), actor, chi.URLParam(r, "trade_no"))
+	platform.WriteResult(w, r, dto, err, 200)
 }
 func (h *Handler) ExportOrders(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
@@ -525,21 +526,21 @@ func (h *Handler) ExportOrders(w http.ResponseWriter, r *http.Request) {
 		allowedOrigin = r.Header.Get("Sec-Fetch-Site") == "same-origin"
 	}
 	if !allowedOrigin {
-		httpJSON(w, r, nil, apiErr("CSRF_FAILED", 403), 200)
+		platform.WriteResult(w, r, nil, apiErr("CSRF_FAILED", 403), 200)
 		return
 	}
 	q, err := parseOrderFilter(r)
 	if err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	w.Header().Set("Trailer", "X-Export-Status")
 	stream := &csvResponseWriter{ResponseWriter: w}
-	if err := portal.NewService(h.Service.pool, h.Service.key, h.Service.clock, h.Service.random).ExportOrders(r.Context(), actor, q, stream); err != nil {
+	if err := h.Orders.ExportOrders(r.Context(), actor, q, stream); err != nil {
 		if stream.started {
 			w.Header().Set("X-Export-Status", "failed")
 		} else {
-			httpJSON(w, r, nil, err, 500)
+			platform.WriteResult(w, r, nil, err, 500)
 		}
 		return
 	}
@@ -571,7 +572,7 @@ func (h *Handler) Supplement(w http.ResponseWriter, r *http.Request) {
 	trade := chi.URLParam(r, "trade_no")
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
-		httpJSON(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
+		platform.WriteResult(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
 		return
 	}
 	err := h.Service.SupplementIdempotent(r.Context(), actor, trade, req, key)
@@ -579,7 +580,7 @@ func (h *Handler) Supplement(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		order, err = h.orderResponse(r, actor, trade)
 	}
-	httpJSON(w, r, order, err, 200)
+	platform.WriteResult(w, r, order, err, 200)
 }
 func (h *Handler) MarkRefunded(w http.ResponseWriter, r *http.Request) {
 	var req MarkRefundedRequest
@@ -587,14 +588,14 @@ func (h *Handler) MarkRefunded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Confirm {
-		httpJSON(w, r, nil, platform.InvalidJSONField("confirm"), 200)
+		platform.WriteResult(w, r, nil, platform.InvalidJSONField("confirm"), 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	trade := chi.URLParam(r, "trade_no")
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
-		httpJSON(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
+		platform.WriteResult(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
 		return
 	}
 	err := h.Service.MarkRefundedIdempotent(r.Context(), actor, trade, req.Reason, key)
@@ -602,7 +603,7 @@ func (h *Handler) MarkRefunded(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		order, err = h.orderResponse(r, actor, trade)
 	}
-	httpJSON(w, r, order, err, 200)
+	platform.WriteResult(w, r, order, err, 200)
 }
 
 func (h *Handler) orderResponse(r *http.Request, actor platform.Actor, trade string) (any, error) {
@@ -610,7 +611,7 @@ func (h *Handler) orderResponse(r *http.Request, actor platform.Actor, trade str
 	if err != nil {
 		return nil, err
 	}
-	detail, err := portal.NewService(h.Service.pool, h.Service.key, h.Service.clock, h.Service.random).OrderDetail(r.Context(), actor, trade)
+	detail, err := h.Orders.OrderDetail(r.Context(), actor, trade)
 	if err != nil {
 		return nil, err
 	}
@@ -622,18 +623,18 @@ func (h *Handler) ResolveRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Action == "mark_refunded" && !body.Confirm {
-		httpJSON(w, r, nil, platform.InvalidJSONField("confirm"), 200)
+		platform.WriteResult(w, r, nil, platform.InvalidJSONField("confirm"), 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	refundID := chi.URLParam(r, "id")
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
-		httpJSON(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
+		platform.WriteResult(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
 		return
 	}
 	dto, err := h.Service.ResolveRefundIdempotent(r.Context(), actor, refundID, body, key)
-	httpJSON(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 func (h *Handler) CallbackReplay(w http.ResponseWriter, r *http.Request) {
 	var req struct{}
@@ -643,11 +644,11 @@ func (h *Handler) CallbackReplay(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
-		httpJSON(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
+		platform.WriteResult(w, r, nil, apiErr("VALIDATION_ERROR", 400), 200)
 		return
 	}
 	event, err := h.Service.ReplayCallback(r.Context(), actor, chi.URLParam(r, "trade_no"), key)
-	httpJSON(w, r, event, err, 202)
+	platform.WriteResult(w, r, event, err, 202)
 }
 
 func (h *Handler) realIP(r *http.Request) string {
@@ -744,38 +745,9 @@ func readProtocolParams(r *http.Request, allowEcho bool) (url.Values, error) {
 func decodePaymentJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	err := platform.DecodeJSONBody(w, r, 64<<10, dst)
 	if err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 	}
 	return err
-}
-func httpJSON(w http.ResponseWriter, r *http.Request, data any, err error, status int) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	id := middleware.GetReqID(r.Context())
-	if err != nil {
-		var api *platform.Error
-		code := "INTERNAL_ERROR"
-		fields := map[string]string{}
-		if errors.As(err, &api) {
-			code = api.Code
-			if api.Fields != nil {
-				fields = api.Fields
-			}
-			if api.HTTPStatus > 0 {
-				status = api.HTTPStatus
-			} else {
-				status = 500
-			}
-		} else {
-			status = 500
-		}
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code, "fields": fields, "details": map[string]any{}}, "request_id": id})
-		return
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "error": nil, "request_id": id})
 }
 func writeProtocolJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

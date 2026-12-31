@@ -1,10 +1,12 @@
+import { money } from '@/lib/money'
 import { deviceQuery, recentOrdersQuery, statsQuery } from '@/app/portal-queries'
 import { Button } from '@/components/ui/button'
 import { Card, Page, PageHeader } from '@/components/ui/layout'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { amountChange, money, previousRange, statsRange, successRate, type OverviewDays, type StatsRange } from './overview-data'
+import { amountChange, successRate } from './overview-data'
+import { previousRange, statsRange, type OverviewDays, type StatsRange } from '@/app/stats-range'
 import { DeviceCard, RecentOrders, Skeleton, TrendChart, QueryProblem } from './OverviewCards'
 
 function useStats(name: string, range: StatsRange, role: 'merchant' | 'console') {

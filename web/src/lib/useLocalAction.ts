@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
-import { Notice } from '@/components/ui/notice'
-import { moduleError } from './collection-data'
 
-export function ModuleError({ error, retry }: { error: unknown; retry?: () => void }) {
-  const { t } = useTranslation()
-  return <Notice tone="error" action={retry && <Button onClick={retry}>{t('error.retry')}</Button>}>{t(moduleError(error), { defaultValue: moduleError(error) })}</Notice>
-}
 // Local async actions never put security proofs or returned keys in mutation caches.
 export function useLocalAction() {
   const [busy, setBusy] = useState(false)

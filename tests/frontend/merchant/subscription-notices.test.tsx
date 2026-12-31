@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/components/DateTime'
 import { chooseSelect } from '../portal-controls'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { focusManager } from '@tanstack/react-query'
@@ -18,7 +19,6 @@ import { invalidateNotifications, notificationTarget, useNotificationSummary } f
 import { invalidateSubscription } from '@/features/merchant/subscription-data'
 import { auditSearch } from '@/features/merchant/audit-data'
 import { AuditDetails } from '@/features/merchant/AuditLogsPage'
-import { formatOrderTime } from '@/features/merchant/OrderParts'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { createI18n } from '@/lib/i18n'
 import { emptyNotifications } from './notification-fixture'
@@ -107,7 +107,7 @@ describe('subscription confirmations', () => {
     if (kind === 'switch') {
       expect(dialog).toHaveAccessibleDescription('支付完成后立即生效，新周期 30 天从生效时起算。')
       expect(within(dialog).getByText('当前套餐', { selector: 'dt' })).toBeVisible()
-      expect(screen.getByRole('note')).toHaveTextContent(`当前套餐（原有套餐，${formatOrderTime(value.expires_at, 'zh-CN')} 到期）的剩余时间将在支付完成后作废。`)
+      expect(screen.getByRole('note')).toHaveTextContent(`当前套餐（原有套餐，${formatDateTime(value.expires_at, 'zh-CN')} 到期）的剩余时间将在支付完成后作废。`)
       expect(screen.getByRole('checkbox', { name: '我已了解当前套餐剩余时间将作废' })).not.toHaveAccessibleDescription()
       expect(submit).toBeDisabled()
       fireEvent.click(submit); expect(requests).toHaveLength(0)

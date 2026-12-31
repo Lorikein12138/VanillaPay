@@ -12,7 +12,7 @@ import { createAppRouter } from '@/app/router'
 import { APIError } from '@/api/client'
 import type { components } from '@/api/schema'
 import { availableOrderActions, orderErrorKey, validReason } from '@/features/merchant/orders-data'
-import { previousRange, statsRange } from '@/features/merchant/overview-data'
+import { previousRange, statsRange } from '@/app/stats-range'
 import { createI18n } from '@/lib/i18n'
 import { order } from './fixtures'
 

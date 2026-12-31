@@ -1,8 +1,8 @@
+import type { OrderFilters } from '@/app/portal-filters'
 import { readRFC3339 } from '@/lib/date-time'
-import type { components, operations } from '@/api/schema'
+import type { components } from '@/api/schema'
 import { APIError } from '@/api/client'
 
-export type OrderFilters = Pick<NonNullable<operations['get_api_v1_merchant_orders']['parameters']['query']>, 'status' | 'channel' | 'start' | 'end' | 'query'>
 export type OrderAction = 'supplement' | 'refund' | 'reject' | 'resolve' | 'replay'
 export const orderStatuses = ['pending', 'paid', 'expired', 'refunded'] as const
 export const orderChannels = ['alipay', 'wxpay'] as const

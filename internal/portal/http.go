@@ -1,14 +1,11 @@
 package portal
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"vanillapay/internal/platform"
 )
 
@@ -39,46 +36,46 @@ func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
 	start, startErr := time.Parse(time.RFC3339, r.URL.Query().Get("start"))
 	end, endErr := time.Parse(time.RFC3339, r.URL.Query().Get("end"))
 	if startErr != nil || endErr != nil {
-		portalWrite(w, r, nil, apiError("VALIDATION_ERROR", 400), 200)
+		platform.WriteResult(w, r, nil, apiError("VALIDATION_ERROR", 400), 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	result, err := h.Service.Stats(r.Context(), actor, StatsQuery{Start: start, End: end, Timezone: r.URL.Query().Get("timezone")})
-	portalWrite(w, r, result, err, 200)
+	platform.WriteResult(w, r, result, err, 200)
 }
 
 func (h *Handler) Receipts(w http.ResponseWriter, r *http.Request) {
 	q, err := parseReceiptFilter(r)
 	if err != nil {
-		portalWrite(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	page, err := h.Service.ListReceipts(r.Context(), actor, q)
-	portalWrite(w, r, page, err, 200)
+	platform.WriteResult(w, r, page, err, 200)
 }
 
 func (h *Handler) Audits(w http.ResponseWriter, r *http.Request) {
 	q, err := parseAuditFilter(r)
 	if err != nil {
-		portalWrite(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	page, err := h.Service.ListAudits(r.Context(), actor, q)
-	portalWrite(w, r, page, err, 200)
+	platform.WriteResult(w, r, page, err, 200)
 }
 
 func (h *Handler) Notifications(w http.ResponseWriter, r *http.Request) {
 	q, err := parsePageQuery(r)
 	if err != nil {
-		portalWrite(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	q.UnreadOnly = r.URL.Query().Get("unread_only") == "true"
 	actor, _ := platform.ActorFromContext(r.Context())
 	page, err := h.Service.ListNotifications(r.Context(), actor, q)
-	portalWrite(w, r, page, err, 200)
+	platform.WriteResult(w, r, page, err, 200)
 }
 
 func (h *Handler) MarkNotificationsRead(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +89,7 @@ func (h *Handler) MarkNotificationsRead(w http.ResponseWriter, r *http.Request) 
 		req.IDs = *body.IDs
 	}
 	result, err := h.Service.MarkRead(r.Context(), actor, req)
-	portalWrite(w, r, result, err, 200)
+	platform.WriteResult(w, r, result, err, 200)
 }
 
 func (h *Handler) MarkAnnouncementRead(w http.ResponseWriter, r *http.Request) {
@@ -102,18 +99,18 @@ func (h *Handler) MarkAnnouncementRead(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	err := h.Service.MarkAnnouncementRead(r.Context(), actor, chi.URLParam(r, "id"), req.Revision)
-	portalWrite(w, r, nil, err, 200)
+	platform.WriteResult(w, r, nil, err, 200)
 }
 
 func (h *Handler) Announcements(w http.ResponseWriter, r *http.Request) {
 	q, err := parsePageQuery(r)
 	if err != nil {
-		portalWrite(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	page, err := h.Service.ListAnnouncements(r.Context(), actor, q)
-	portalWrite(w, r, page, err, 200)
+	platform.WriteResult(w, r, page, err, 200)
 }
 
 func (h *Handler) SaveAnnouncement(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +127,7 @@ func (h *Handler) SaveAnnouncement(w http.ResponseWriter, r *http.Request) {
 	if req.ID != "" {
 		status = http.StatusOK
 	}
-	portalWrite(w, r, dto, err, status)
+	platform.WriteResult(w, r, dto, err, status)
 }
 
 func (h *Handler) DeleteAnnouncement(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +137,7 @@ func (h *Handler) DeleteAnnouncement(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	err := h.Service.DeleteAnnouncement(r.Context(), actor, chi.URLParam(r, "id"), req.Revision)
-	portalWrite(w, r, nil, err, 200)
+	platform.WriteResult(w, r, nil, err, 200)
 }
 
 func parsePageQuery(r *http.Request) (PageQuery, error) {
@@ -215,34 +212,8 @@ func parseLimitQuery(raw string) (int, error) {
 
 func portalDecode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if err := platform.DecodeJSONBody(w, r, 1<<20, dst); err != nil {
-		portalWrite(w, r, nil, err, 400)
+		platform.WriteResult(w, r, nil, err, 400)
 		return false
 	}
 	return true
-}
-
-func portalWrite(w http.ResponseWriter, r *http.Request, data any, err error, successStatus int) {
-	status := successStatus
-	body := map[string]any{"data": data, "error": nil, "request_id": middleware.GetReqID(r.Context())}
-	if err != nil {
-		status = http.StatusInternalServerError
-		code := "INTERNAL_ERROR"
-		fields := map[string]string{}
-		var api *platform.Error
-		if errors.As(err, &api) {
-			code = api.Code
-			if api.Fields != nil {
-				fields = api.Fields
-			}
-			if api.HTTPStatus != 0 {
-				status = api.HTTPStatus
-			}
-		}
-		body = map[string]any{"error": map[string]any{"code": code, "message": code, "fields": fields, "details": map[string]any{}}, "request_id": middleware.GetReqID(r.Context())}
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

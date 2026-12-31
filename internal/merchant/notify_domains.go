@@ -66,7 +66,7 @@ func (s *Service) SetNotifyDomains(ctx context.Context, actor platform.Actor, ru
 func (h *Handler) GetNotifyDomains(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
 	rules, err := h.Service.NotifyDomains(r.Context(), actor)
-	merchantWrite(w, r, rules, err, 200)
+	platform.WriteResult(w, r, rules, err, 200)
 }
 
 func (h *Handler) PutNotifyDomains(w http.ResponseWriter, r *http.Request) {
@@ -76,5 +76,5 @@ func (h *Handler) PutNotifyDomains(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	saved, err := h.Service.SetNotifyDomains(r.Context(), actor, rules)
-	merchantWrite(w, r, saved, err, 200)
+	platform.WriteResult(w, r, saved, err, 200)
 }

@@ -4,27 +4,10 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/go-chi/chi/v5/middleware"
 )
-
-func TestUnit_MerchantSuccessEnvelopeIncludesNullError(t *testing.T) {
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		merchantWrite(w, r, map[string]any{"id": "merchant-1"}, nil, http.StatusOK)
-	}))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/test", nil))
-	var body map[string]json.RawMessage
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || string(body["error"]) != "null" || len(body["data"]) == 0 || len(body["request_id"]) == 0 {
-		t.Fatalf("merchant success envelope status=%d body=%s; data, error=null, and request_id are required", response.Code, response.Body.String())
-	}
-}
 
 func TestUnit_IPWhitelistNormalization(t *testing.T) {
 	got, err := NormalizeWhitelist([]string{"192.0.2.7", "192.0.2.0/24", "2001:db8::1", "2001:db8::1"}, true)

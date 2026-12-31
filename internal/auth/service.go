@@ -22,11 +22,8 @@ import (
 	sqlc "vanillapay/internal/db/sqlc"
 	"vanillapay/internal/mailtmpl"
 	"vanillapay/internal/platform"
+	"vanillapay/internal/turnstile"
 )
-
-type TurnstileVerifier interface {
-	Verify(context.Context, string, string, string, string) (bool, error)
-}
 
 type emailCodeRateLimitError struct {
 	RetryAfterSeconds int
@@ -38,43 +35,6 @@ func (e *emailCodeRateLimitError) Unwrap() error {
 	return appError("EMAIL_SEND_TOO_SOON", http.StatusTooManyRequests)
 }
 
-type Siteverify struct {
-	Client *http.Client
-}
-
-func (v Siteverify) Verify(ctx context.Context, secret, token, action, hostname string) (bool, error) {
-	if secret == "" || token == "" {
-		return false, nil
-	}
-	client := v.Client
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	}
-	form := url.Values{"secret": {secret}, "response": {token}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://challenges.cloudflare.com/turnstile/v0/siteverify", strings.NewReader(form.Encode()))
-	if err != nil {
-		return false, errors.New("turnstile request could not be created")
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response, err := client.Do(req)
-	if err != nil {
-		return false, errors.New("turnstile verification unavailable")
-	}
-	defer func() { _ = response.Body.Close() }() // Cleanup must not replace the operation result.
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return false, errors.New("turnstile verification unavailable")
-	}
-	var result struct {
-		Success  bool   `json:"success"`
-		Action   string `json:"action"`
-		Hostname string `json:"hostname"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&result); err != nil {
-		return false, errors.New("turnstile response invalid")
-	}
-	return result.Success && result.Action == action && strings.EqualFold(result.Hostname, hostname), nil
-}
-
 type Service struct {
 	pool           *pgxpool.Pool
 	attempts       *pgxpool.Pool
@@ -82,11 +42,11 @@ type Service struct {
 	random         io.Reader
 	encryptionKey  [32]byte
 	mailer         platform.Mailer
-	turnstile      TurnstileVerifier
+	turnstile      turnstile.Verifier
 	publicHostname string
 }
 
-func NewService(pool *pgxpool.Pool, key [32]byte, clock platform.Clock, random io.Reader, mailer platform.Mailer, turnstile TurnstileVerifier, publicBaseURL string) *Service {
+func NewService(pool *pgxpool.Pool, key [32]byte, clock platform.Clock, random io.Reader, mailer platform.Mailer, verifier turnstile.Verifier, publicBaseURL string) *Service {
 	if clock == nil {
 		clock = platform.SystemClock{}
 	}
@@ -101,7 +61,7 @@ func NewService(pool *pgxpool.Pool, key [32]byte, clock platform.Clock, random i
 	if publicURL != nil {
 		hostname = publicURL.Hostname()
 	}
-	return &Service{publicHostname: hostname, pool: pool, clock: clock, random: random, encryptionKey: key, mailer: mailer, turnstile: turnstile}
+	return &Service{publicHostname: hostname, pool: pool, clock: clock, random: random, encryptionKey: key, mailer: mailer, turnstile: verifier}
 }
 
 // SetAttemptPool gives the service a pool reserved for counting verification
@@ -1076,21 +1036,7 @@ func (s *Service) requireTurnstile(ctx context.Context, token, action string) er
 	if err != nil {
 		return appError("TURNSTILE_UNAVAILABLE", 503)
 	}
-	return VerifyTurnstile(ctx, s.turnstile, string(secret), token, action, s.publicHostname)
-}
-
-func VerifyTurnstile(ctx context.Context, verifier TurnstileVerifier, secret, token, action, hostname string) error {
-	if token == "" {
-		return appError("TURNSTILE_FAILED", 400)
-	}
-	valid, err := verifier.Verify(ctx, secret, token, action, hostname)
-	if err != nil {
-		return appError("TURNSTILE_UNAVAILABLE", 503)
-	}
-	if !valid {
-		return appError("TURNSTILE_FAILED", 400)
-	}
-	return nil
+	return turnstile.Verify(ctx, s.turnstile, string(secret), token, action, s.publicHostname)
 }
 
 // maxCodeAttempts bounds guesses against one email code or login challenge.

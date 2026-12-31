@@ -104,12 +104,11 @@ func TestHTTP_CallbackNetworkSafety(t *testing.T) {
 	t.Run("V36.B.r04/port_22", func(t *testing.T) { rejectUnsafeURL(t, "https://callback.vp.test:22/notify") })
 	t.Run("V36.B.r04/port_8443", func(t *testing.T) { rejectUnsafeURL(t, "https://callback.vp.test:8443/notify") })
 	t.Run("V34.B.r01/real_callback_modes", testRealCallbackAttempts)
-	var retrySnapshot callbackRetrySnapshot
 	t.Run("V34.B.r02/v01", func(t *testing.T) {
-		retrySnapshot = testCallbackRetryScheduleAndEvidence(t)
+		testCallbackRetryScheduleAndEvidence(t)
 	})
 	t.Run("V34.B.r03/v01", func(t *testing.T) {
-		assertCallbackRetryEvidence(t, retrySnapshot)
+		assertCallbackRetryEvidence(t, testCallbackRetryScheduleAndEvidence(t))
 	})
 }
 

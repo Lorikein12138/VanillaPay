@@ -1,3 +1,7 @@
+import { useLocalAction } from '@/lib/useLocalAction'
+import { formatDateTime, DateTime } from '@/components/DateTime'
+import { money } from '@/lib/money'
+import { localized } from '@/lib/i18n'
 import { subscriptionQuery } from '@/app/portal-queries'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -14,10 +18,8 @@ import { Checkbox } from '@/components/ui/input'
 import { Card, EmptyState, Page, PageHeader, SectionHeader, Skeleton } from '@/components/ui/layout'
 import { Notice } from '@/components/ui/notice'
 import { ChannelList } from '@/components/ui/payment'
-import { ModuleError, useLocalAction } from './CollectionParts'
-import { formatOrderTime, OrderTime } from './OrderParts'
-import { money } from './overview-data'
-import { invalidateSubscription, localized, purchaseKind, subscriptionError, type Plan, type Subscription } from './subscription-data'
+import { ModuleError } from './ModuleError'
+import { invalidateSubscription, purchaseKind, subscriptionError, type Plan, type Subscription } from './subscription-data'
 
 export function SubscriptionPage({ name }: { name: string }) {
   const { t, i18n } = useTranslation(), client = useQueryClient()
@@ -35,7 +37,7 @@ export function SubscriptionPage({ name }: { name: string }) {
       <Card><SectionHeader title={t('subscription.current')} actions={<StatusDot tone={data.current.active ? 'ok' : 'off'}>{t(data.current.active ? 'subscription.active' : 'subscription.inactive')}</StatusDot>} />
         <DetailList columns={2} items={[
           { label: t('subscription.plan'), value: data.current.plan ? localized(data.current.plan.name, language) : t('subscription.noPlan') },
-          { label: t('subscription.expires'), value: <OrderTime value={data.current.expires_at} /> },
+          { label: t('subscription.expires'), value: <DateTime value={data.current.expires_at} /> },
           { label: t('subscription.source'), value: t(`subscription.sources.${data.current.source === 'manual' ? 'manual' : data.current.source === 'purchase' ? 'purchase' : 'none'}`) },
           { label: t('subscription.channels'), value: <Channels channels={data.current.channels} /> },
           ...(['min_order_cents', 'max_order_cents', 'daily_limit_cents'] as const).map((field) => {
@@ -94,11 +96,11 @@ export function PurchaseDialog({ plan, current, onClose, onChanged }: { plan: Pl
       { label: t('subscription.plan'), value: localized(plan.name, language) },
       { label: t('subscription.amount'), value: money(plan.price_cents, language) },
       { label: t('subscription.durationLabel'), value: t('subscription.duration', { count: plan.duration_days }) },
-      { label: t('subscription.currentExpiry'), value: kind === 'renew' && <OrderTime value={current.expires_at} /> },
-      { label: t('subscription.currentPlan'), value: kind === 'switch' && <>{current.plan && localized(current.plan.name, language)}<br /><OrderTime value={current.expires_at} /></> },
+      { label: t('subscription.currentExpiry'), value: kind === 'renew' && <DateTime value={current.expires_at} /> },
+      { label: t('subscription.currentPlan'), value: kind === 'switch' && <>{current.plan && localized(current.plan.name, language)}<br /><DateTime value={current.expires_at} /></> },
     ]} />
     {kind === 'switch' && <div className="mt-5 flex flex-col gap-4">
-      <Notice tone="warning">{t('subscription.forfeit', { name: current.plan ? localized(current.plan.name, language) : t('subscription.noPlan'), expires: formatOrderTime(current.expires_at, language) })}</Notice>
+      <Notice tone="warning">{t('subscription.forfeit', { name: current.plan ? localized(current.plan.name, language) : t('subscription.noPlan'), expires: formatDateTime(current.expires_at, language) })}</Notice>
       <Checkbox checked={confirmed} disabled={action.busy || stale} onChange={(event) => setConfirmed(event.target.checked)}>{t('subscription.switchConsent')}</Checkbox>
     </div>}
     {action.error != null && <div className="mt-5"><Notice tone="error">{t(subscriptionError(action.error), { defaultValue: t('polish.theOperationFailedPleaseTryAgain') })}{stale && <p className="mb-0 mt-2">{t('subscription.reopen')}</p>}</Notice></div>}
@@ -110,7 +112,7 @@ function PendingPurchase({ name, purchase, onChanged }: { name: string; purchase
   const detail = useQuery({ queryKey: ['merchant', name, 'subscription', 'purchase', purchase.id], queryFn: () => api.purchaseDetail(purchase.id), gcTime: 0 })
   const seconds = useCountdown(purchase.expires_at), value = detail.data ?? purchase
   return <Card aria-label={t('subscription.pending')}><SectionHeader title={t('subscription.pending')} description={t('subscription.timeLeft', { time: formatCountdown(seconds) })} />
-    <DetailList columns={2} items={[{ label: t('subscription.plan'), value: localized(value.plan_snapshot.name, i18n.resolvedLanguage ?? 'zh-CN') }, { label: t('subscription.amount'), value: money(value.price_cents, i18n.resolvedLanguage ?? 'zh-CN') }, { label: t('subscription.created'), value: <OrderTime value={value.created_at} /> }, { label: t('subscription.tradeNo'), value: value.trade_no ? <CopyText value={value.trade_no} label={t('subscription.copyTradeNo')} /> : '—' }]} />
+    <DetailList columns={2} items={[{ label: t('subscription.plan'), value: localized(value.plan_snapshot.name, i18n.resolvedLanguage ?? 'zh-CN') }, { label: t('subscription.amount'), value: money(value.price_cents, i18n.resolvedLanguage ?? 'zh-CN') }, { label: t('subscription.created'), value: <DateTime value={value.created_at} /> }, { label: t('subscription.tradeNo'), value: value.trade_no ? <CopyText value={value.trade_no} label={t('subscription.copyTradeNo')} /> : '—' }]} />
     {detail.isError && <ModuleError error={detail.error} retry={() => { void detail.refetch() }} />}
     <div className="mt-5 flex flex-wrap gap-3 border-t-[0.5px] border-border pt-5">
       {detail.data?.state === 'pending' && detail.data.cashier_url && seconds > 0 && <a className={buttonVariants({ variant: 'primary' })} href={detail.data.cashier_url}>{t('subscription.pay')}</a>}

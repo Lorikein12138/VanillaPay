@@ -2,14 +2,12 @@ package merchant
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"vanillapay/internal/platform"
 )
 
@@ -48,7 +46,7 @@ func (h *Handler) ListConsole(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil {
-			merchantWrite(w, r, nil, &platform.Error{Code: "VALIDATION_ERROR", HTTPStatus: 400}, 200)
+			platform.WriteResult(w, r, nil, &platform.Error{Code: "VALIDATION_ERROR", HTTPStatus: 400}, 200)
 			return
 		}
 		q.Limit = limit
@@ -57,7 +55,7 @@ func (h *Handler) ListConsole(w http.ResponseWriter, r *http.Request) {
 		if raw := r.URL.Query().Get(name); raw != "" {
 			value, err := strconv.ParseBool(raw)
 			if err != nil {
-				merchantWrite(w, r, nil, &platform.Error{Code: "VALIDATION_ERROR", HTTPStatus: 400}, 200)
+				platform.WriteResult(w, r, nil, &platform.Error{Code: "VALIDATION_ERROR", HTTPStatus: 400}, 200)
 				return
 			}
 			*target = &value
@@ -65,18 +63,18 @@ func (h *Handler) ListConsole(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	page, err := h.Service.ListConsole(r.Context(), actor, q)
-	merchantWrite(w, r, page, err, 200)
+	platform.WriteResult(w, r, page, err, 200)
 }
 
 func (h *Handler) ConsoleDetail(w http.ResponseWriter, r *http.Request) {
 	id, err := merchantID(chi.URLParam(r, "id"))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	data, err := h.Service.ConsoleDetail(r.Context(), actor, id)
-	merchantWrite(w, r, data, err, 200)
+	platform.WriteResult(w, r, data, err, 200)
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +84,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.Create(r.Context(), actor, req)
-	merchantWrite(w, r, dto, err, http.StatusCreated)
+	platform.WriteResult(w, r, dto, err, http.StatusCreated)
 }
 
 func (h *Handler) Ban(w http.ResponseWriter, r *http.Request) {
@@ -96,12 +94,12 @@ func (h *Handler) Ban(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := merchantID(chi.URLParam(r, "id"))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.Ban(r.Context(), actor, id, req.Reason)
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) Unban(w http.ResponseWriter, r *http.Request) {
@@ -110,12 +108,12 @@ func (h *Handler) Unban(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := merchantID(chi.URLParam(r, "id"))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.Unban(r.Context(), actor, id)
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
@@ -125,18 +123,18 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := merchantID(chi.URLParam(r, "id"))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	err = h.Service.ResetPassword(r.Context(), actor, id, req.Password, req.Confirmation)
-	merchantWrite(w, r, nil, err, 200)
+	platform.WriteResult(w, r, nil, err, 200)
 }
 
 func (h *Handler) Integration(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.Integration(r.Context(), actor, h.PublicBaseURL)
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) ResetKey(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +144,7 @@ func (h *Handler) ResetKey(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.ResetKey(r.Context(), actor, req.Proof)
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) RSAPublicKey(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +154,7 @@ func (h *Handler) RSAPublicKey(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.SetRSAPublicKey(r.Context(), actor, req)
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) IPWhitelist(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +168,7 @@ func (h *Handler) IPWhitelist(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	err := h.Service.SetIPWhitelist(r.Context(), actor, actor.MerchantID, req)
-	merchantWrite(w, r, req, err, 200)
+	platform.WriteResult(w, r, req, err, 200)
 }
 
 func merchantID(raw string) (int64, error) {
@@ -183,7 +181,7 @@ func merchantID(raw string) (int64, error) {
 
 func merchantDecode(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
 	if err := platform.DecodeJSONBody(w, r, limit, target); err != nil {
-		merchantWrite(w, r, nil, err, 400)
+		platform.WriteResult(w, r, nil, err, 400)
 		return false
 	}
 	return true
@@ -195,41 +193,15 @@ func emptyBody(w http.ResponseWriter, r *http.Request) bool {
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "VALIDATION_ERROR", HTTPStatus: 400}, 400)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "VALIDATION_ERROR", HTTPStatus: 400}, 400)
 		return false
 	}
 	if len(data) == 0 {
 		return true
 	}
 	if err := platform.DecodeStrictJSON(bytes.NewReader(data), &struct{}{}); err != nil {
-		merchantWrite(w, r, nil, err, 400)
+		platform.WriteResult(w, r, nil, err, 400)
 		return false
 	}
 	return true
-}
-
-func merchantWrite(w http.ResponseWriter, r *http.Request, data any, err error, status int) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	id := middleware.GetReqID(r.Context())
-	if err != nil {
-		status = http.StatusInternalServerError
-		code, fields := "INTERNAL_ERROR", map[string]string{}
-		var api *platform.Error
-		if errors.As(err, &api) {
-			code = api.Code
-			if api.Fields != nil {
-				fields = api.Fields
-			}
-			if api.HTTPStatus > 0 {
-				status = api.HTTPStatus
-			}
-		}
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code, "fields": fields, "details": map[string]any{}}, "request_id": id})
-		return
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "error": nil, "request_id": id})
 }

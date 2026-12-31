@@ -1,3 +1,4 @@
+import { useLocalAction } from '@/lib/useLocalAction'
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APIError, api } from '@/api/client'
@@ -7,7 +8,6 @@ import { formatCountdown, useCountdown } from '@/components/ui/countdown'
 import { Field } from '@/components/ui/field'
 import { Input, InputGroup } from '@/components/ui/input'
 import { Notice } from '@/components/ui/notice'
-import { useLocalAction } from '@/features/merchant/CollectionParts'
 import { authErrorKey } from './errors'
 
 export type AccountSchema = components['schemas']

@@ -1,3 +1,4 @@
+import { money } from '@/lib/money'
 import { Select, SelectOption } from '@/components/ui/select'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -10,7 +11,6 @@ import { Dialog } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
 import { Checkbox, Textarea } from '@/components/ui/input'
 import { canSupplementOrder, orderChannels, orderErrorKey, validReason, type OrderAction } from './orders-data'
-import { money } from './overview-data'
 import { OrderChannel, OrderStatus } from './OrderParts'
 import { invalidateOrderViews, loadLatestOrder } from './useOrderActions'
 

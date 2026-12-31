@@ -1,3 +1,5 @@
+import { FactorDialog } from '@/features/auth/AccountSettings'
+import { AccountProvider, usePortalAccount } from '@/features/auth/AccountProvider'
 import { chooseSelect, chooseMenu } from '../portal-controls'
 import userEvent from '@testing-library/user-event'
 import { emptyNotifications } from '../merchant/notification-fixture'
@@ -14,8 +16,6 @@ import { createAppRouter } from '@/app/router'
 import { setPortalSession, sessionQuery } from '@/app/portal-session'
 import type { AccountSchema } from '@/features/auth/account-shared'
 import { allowedEmail, normalizeEmailDomainRule } from '@/lib/email-domain'
-import { FactorDialog } from '@/features/merchant/AccountPage'
-import { AccountProvider, useMerchantAccount } from '@/features/merchant/AccountProvider'
 import { isMerchantPath } from '@/features/merchant/navigation'
 import { createI18n } from '@/lib/i18n'
 import { initTheme } from '@/lib/theme'
@@ -233,7 +233,7 @@ describe('identity and preferences', () => {
     let finish!: (value: AccountSchema['Preferences']) => void
     const save = vi.spyOn(api, 'preferences').mockImplementation(() => new Promise((resolve) => { finish = resolve }))
     function Controls() {
-      const account = useMerchantAccount()!
+      const account = usePortalAccount()!
       return <button type="button" disabled={account.busy} onClick={() => {
         void account.save(next)
         void account.save({ locale: 'en', theme: 'light' })

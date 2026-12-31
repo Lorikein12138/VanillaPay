@@ -19,10 +19,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"vanillapay/internal/auth"
 	sqlc "vanillapay/internal/db/sqlc"
 	"vanillapay/internal/mailtmpl"
 	"vanillapay/internal/platform"
+	"vanillapay/internal/turnstile"
 )
 
 type CallbackQueue interface {
@@ -40,7 +40,7 @@ type Service struct {
 	fulfillment   Fulfillment
 	callbacks     CallbackQueue
 	httpClient    platform.SafeHTTPClient
-	turnstile     auth.TurnstileVerifier
+	turnstile     turnstile.Verifier
 }
 
 func NewService(pool *pgxpool.Pool, key [32]byte, publicBaseURL string, clock platform.Clock, random io.Reader, fulfillment Fulfillment, callbacks CallbackQueue) *Service {
@@ -55,7 +55,7 @@ func NewService(pool *pgxpool.Pool, key [32]byte, publicBaseURL string, clock pl
 
 func (s *Service) SetFulfillment(value Fulfillment)            { s.fulfillment = value }
 func (s *Service) SetHTTPClient(value platform.SafeHTTPClient) { s.httpClient = value }
-func (s *Service) SetTurnstile(value auth.TurnstileVerifier)   { s.turnstile = value }
+func (s *Service) SetTurnstile(value turnstile.Verifier)       { s.turnstile = value }
 
 func (s *Service) Create(ctx context.Context, in CreateCommand) (OrderDTO, error) {
 	if in.Actor.Role != "merchant" || in.Actor.MerchantID <= 0 || in.Actor.MerchantID != in.MerchantID {

@@ -1,7 +1,8 @@
+import { restrictedMerchantPath } from '@/lib/redirect'
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import { MerchantLayout } from '@/features/merchant/MerchantLayout'
 import { ensurePortalSession, isSessionRejected } from '@/app/portal-session'
-import { isMerchantPath, restrictedMerchantPath } from '@/features/merchant/navigation'
+import { isMerchantPath } from '@/features/merchant/navigation'
 
 export const Route = createFileRoute('/_merchant')({
   beforeLoad: async ({ context: { queryClient }, location }) => {

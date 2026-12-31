@@ -15,10 +15,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"vanillapay/internal/auth"
 	sqlc "vanillapay/internal/db/sqlc"
 	"vanillapay/internal/mailtmpl"
 	"vanillapay/internal/platform"
+	"vanillapay/internal/turnstile"
 )
 
 type Service struct {
@@ -28,18 +28,18 @@ type Service struct {
 	random        io.Reader
 	publicBaseURL string
 	dataDir       string
-	turnstile     auth.TurnstileVerifier
+	turnstile     turnstile.Verifier
 	icons         siteIcons
 }
 
-func NewService(pool *pgxpool.Pool, key [32]byte, clock platform.Clock, random io.Reader, publicBaseURL, dataDir string, turnstile auth.TurnstileVerifier) *Service {
+func NewService(pool *pgxpool.Pool, key [32]byte, clock platform.Clock, random io.Reader, publicBaseURL, dataDir string, verifier turnstile.Verifier) *Service {
 	if clock == nil {
 		clock = platform.SystemClock{}
 	}
 	if random == nil {
 		random = rand.Reader
 	}
-	return &Service{pool: pool, key: key, clock: clock, random: random, publicBaseURL: publicBaseURL, dataDir: dataDir, turnstile: turnstile}
+	return &Service{pool: pool, key: key, clock: clock, random: random, publicBaseURL: publicBaseURL, dataDir: dataDir, turnstile: verifier}
 }
 
 func (s *Service) GetGroup(ctx context.Context, actor platform.Actor) (SettingsRow, error) {

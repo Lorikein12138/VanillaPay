@@ -1,12 +1,12 @@
+import { usePortalAccount } from '@/features/auth/AccountProvider'
 import { useTranslation } from 'react-i18next'
 import { changeLanguage, hasServerSEO, languages, publicPageLanguage, publicLanguageHref, publicLanguageSearch, storeLanguage } from '@/lib/i18n'
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { useMerchantAccount } from '@/features/merchant/AccountProvider'
 import { DropdownMenu } from './ui/dropdown-menu'
 
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation()
-  const account = useMerchantAccount()
+  const account = usePortalAccount()
   const location = useLocation()
   const navigate = useNavigate()
   const value = i18n.resolvedLanguage === 'en' ? 'en' : 'zh-CN'

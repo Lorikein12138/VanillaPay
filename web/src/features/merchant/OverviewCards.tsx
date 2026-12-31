@@ -1,3 +1,4 @@
+import { money } from '@/lib/money'
 import { Table, Th, Td } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
@@ -8,7 +9,7 @@ export { Skeleton }
 import { useTranslation } from 'react-i18next'
 import type { components } from '@/api/schema'
 import { OrderChannel } from './OrderParts'
-import { money, relativeTime } from './overview-data'
+import { relativeTime } from './overview-data'
 
 type Schema = components['schemas']
 

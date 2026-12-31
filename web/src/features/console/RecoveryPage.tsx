@@ -1,3 +1,4 @@
+import { useLocalAction } from '@/lib/useLocalAction'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -11,7 +12,6 @@ import { Checkbox } from '@/components/ui/input'
 import { CopyField } from '@/components/ui/copy-button'
 import { Notice } from '@/components/ui/notice'
 import { AccountError, AccountField } from '@/features/auth/account-shared'
-import { useLocalAction } from '@/features/merchant/CollectionParts'
 import { refreshPublicConfig } from '@/lib/public-config'
 
 const recoveryCommand = 'docker exec vanillapay /usr/local/bin/server console-recovery'

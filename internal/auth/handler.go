@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -199,33 +198,5 @@ func writeResultWithDetails(w http.ResponseWriter, r *http.Request, data any, er
 	if requestID == "" {
 		requestID = middleware.GetReqID(r.Context())
 	}
-	status := successStatus
-	body := map[string]any{"data": data, "error": nil, "request_id": requestID}
-	if err != nil {
-		status = http.StatusInternalServerError
-		var apiErr *platform.Error
-		if errors.As(err, &apiErr) && apiErr.HTTPStatus > 0 {
-			status = apiErr.HTTPStatus
-		}
-		code := "INTERNAL_ERROR"
-		message := "INTERNAL_ERROR"
-		fields := map[string]string{}
-		if errors.As(err, &apiErr) {
-			code = apiErr.Code
-			message = apiErr.Code
-			fields = apiErr.Fields
-			if fields == nil {
-				fields = map[string]string{}
-			}
-		}
-		if errorDetails == nil {
-			errorDetails = map[string]any{}
-		}
-		body = map[string]any{"error": map[string]any{"code": code, "message": message, "fields": fields, "details": errorDetails}, "request_id": requestID}
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	platform.WriteResultWithDetails(w, requestID, data, err, successStatus, errorDetails)
 }

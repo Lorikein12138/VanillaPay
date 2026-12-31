@@ -10,8 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
-	"vanillapay/internal/auth"
 	"vanillapay/internal/platform"
+	"vanillapay/internal/turnstile"
 )
 
 type checkoutRisk struct {
@@ -54,7 +54,7 @@ func (h *Handler) VerifyCheckout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	risk, err := readCheckoutRisk(ctx, h.Service.pool, h.realIP(r))
 	if err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	var req CheckoutVerifyRequest
@@ -62,7 +62,7 @@ func (h *Handler) VerifyCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.sameOrigin(r) {
-		httpJSON(w, r, nil, apiErr("CSRF_FAILED", 403), 200)
+		platform.WriteResult(w, r, nil, apiErr("CSRF_FAILED", 403), 200)
 		return
 	}
 	trade := chi.URLParam(r, "tradeNo")
@@ -73,7 +73,7 @@ func (h *Handler) VerifyCheckout(w http.ResponseWriter, r *http.Request) {
 		err = apiErr("NOT_FOUND", 404)
 	}
 	if err != nil {
-		httpJSON(w, r, nil, err, 200)
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	if risk.SiteKey == "" || state != "pending" || !expires.After(h.Service.clock.Now()) {
@@ -83,16 +83,16 @@ func (h *Handler) VerifyCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	origin, parseErr := url.Parse(h.Service.publicBaseURL)
 	if parseErr != nil || origin.Hostname() == "" || h.Service.turnstile == nil {
-		httpJSON(w, r, nil, apiErr("TURNSTILE_UNAVAILABLE", 503), 200)
+		platform.WriteResult(w, r, nil, apiErr("TURNSTILE_UNAVAILABLE", 503), 200)
 		return
 	}
 	secret, err := platform.Decrypt(h.Service.key[:], risk.Secret)
 	if err != nil {
-		httpJSON(w, r, nil, apiErr("TURNSTILE_UNAVAILABLE", 503), 200)
+		platform.WriteResult(w, r, nil, apiErr("TURNSTILE_UNAVAILABLE", 503), 200)
 		return
 	}
-	if err := auth.VerifyTurnstile(ctx, h.Service.turnstile, string(secret), req.TurnstileToken, "checkout", origin.Hostname()); err != nil {
-		httpJSON(w, r, nil, err, 200)
+	if err := turnstile.Verify(ctx, h.Service.turnstile, string(secret), req.TurnstileToken, "checkout", origin.Hostname()); err != nil {
+		platform.WriteResult(w, r, nil, err, 200)
 		return
 	}
 	if expires.Unix() > h.Service.clock.Now().Unix() {

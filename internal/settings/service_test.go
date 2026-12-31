@@ -11,13 +11,14 @@ import (
 
 func TestUnit_SettingsSuccessEnvelopeIncludesNullError(t *testing.T) {
 	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("X-Request-ID", "  header-id  ")
 		settingsResult(w, r, map[string]any{"configured": true}, nil, http.StatusOK)
 	}))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/test", nil))
 	var body map[string]json.RawMessage
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || string(body["error"]) != "null" || len(body["data"]) == 0 || len(body["request_id"]) == 0 {
-		t.Fatalf("settings success envelope status=%d body=%s; data, error=null, and request_id are required", response.Code, response.Body.String())
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || string(body["error"]) != "null" || len(body["data"]) == 0 || string(body["request_id"]) != `"  header-id  "` {
+		t.Fatalf("expected data, error=null, and original request ID from header: status=%d body=%s", response.Code, response.Body.String())
 	}
 }
 

@@ -1,10 +1,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
 import { api, consoleApi } from '@/api/client'
-import type { AuditFilters } from '@/features/merchant/audit-data'
-import type { ReceiptFilters } from '@/features/merchant/collection-data'
-import type { OrderFilters } from '@/features/merchant/orders-data'
-import { previousRange, statsRange, type StatsRange } from '@/features/merchant/overview-data'
-import type { MerchantFilters, PurchaseFilters } from '@/features/console/manage-data'
+import type { AuditFilters, MerchantFilters, OrderFilters, PurchaseFilters, ReceiptFilters } from './portal-filters'
+import { previousRange, statsRange, type StatsRange } from './stats-range'
 
 type PortalRole = 'merchant' | 'console'
 const freshness = { staleTime: 45_000, gcTime: 10 * 60_000 }

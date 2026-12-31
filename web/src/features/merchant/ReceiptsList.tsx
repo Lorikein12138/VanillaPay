@@ -1,3 +1,5 @@
+import { DateTime } from '@/components/DateTime'
+import { money } from '@/lib/money'
 import { receiptsQuery } from '@/app/portal-queries'
 import { useResetPortalCursors } from '@/app/portal-cursors'
 import { DateTimePicker } from '@/components/ui/date-time-picker'
@@ -15,11 +17,11 @@ import { Field, FieldGrid, FormActions } from '@/components/ui/field'
 import { Card, EmptyState, Identifier, SectionHeader, Skeleton } from '@/components/ui/layout'
 import { Notice } from '@/components/ui/notice'
 import { Table, Th, Td } from '@/components/ui/table'
-import { unmatchedReasons, type ReceiptFilters, type Schema } from './collection-data'
-import { ModuleError } from './CollectionParts'
+import { unmatchedReasons, type Schema } from './collection-data'
+import { type ReceiptFilters } from '@/app/portal-filters'
+import { ModuleError } from './ModuleError'
 import { orderChannels } from './orders-data'
-import { OrderChannel, OrderTime } from './OrderParts'
-import { money } from './overview-data'
+import { OrderChannel } from './OrderParts'
 
 function ReceiptOrderLink({ tradeNo }: { tradeNo: string | null }) {
   if (!tradeNo) return null
@@ -46,8 +48,8 @@ export function ReceiptsList({ name, filters, onFilters }: { name: string; filte
     {receipts.isPending && <Skeleton className="h-64" />}
     {receipts.isError && <ModuleError error={receipts.error} retry={() => { void (receipts.isFetchNextPageError ? receipts.fetchNextPage() : receipts.refetch()) }} />}
     {receipts.data && <><p className="text-caption text-text-3">{t('polish.receiptTotal', { count: receipts.data.pages[0]?.total ?? 0 })}</p>
-      {items.length ? <><Table caption={t('polish.receipts')} className="hidden md:block" minWidth={720}><thead><tr><Th>{t('polish.receiptId')}</Th><Th>{t('polish.paymentChannel')}</Th><Th>{t('polish.matchStatus')}</Th><Th align="right">{t('polish.paymentAmount')}</Th><Th>{t('polish.receivedAt')}</Th></tr></thead><tbody>{items.map((item) => <tr key={item.id}><Td className="max-w-64">{idButton(item)}{trade(item)}</Td><Td><OrderChannel channel={item.channel} /></Td><Td>{state(item)}</Td><Td align="right">{money(item.amount_cents, i18n.resolvedLanguage ?? 'zh-CN')}</Td><Td><OrderTime value={item.received_at} /></Td></tr>)}</tbody></Table>
-        <ul className="m-0 flex list-none flex-col gap-3 p-0 md:hidden">{items.map((item) => <li key={item.id}><Card><div className="flex items-start justify-between gap-3"><div className="min-w-0">{idButton(item)}</div><span className="shrink-0 font-serif text-heading">{money(item.amount_cents, i18n.resolvedLanguage ?? 'zh-CN')}</span></div><p className="text-label text-text-2"><OrderChannel channel={item.channel} /> · {state(item)}</p>{trade(item)}<p className="mt-3 border-t-[0.5px] border-border pt-3 text-caption text-text-3">{t('polish.received')}<OrderTime value={item.received_at} /></p></Card></li>)}</ul></> : <EmptyState title={t('polish.noReceiptsMatchTheseFilters')} />}
+      {items.length ? <><Table caption={t('polish.receipts')} className="hidden md:block" minWidth={720}><thead><tr><Th>{t('polish.receiptId')}</Th><Th>{t('polish.paymentChannel')}</Th><Th>{t('polish.matchStatus')}</Th><Th align="right">{t('polish.paymentAmount')}</Th><Th>{t('polish.receivedAt')}</Th></tr></thead><tbody>{items.map((item) => <tr key={item.id}><Td className="max-w-64">{idButton(item)}{trade(item)}</Td><Td><OrderChannel channel={item.channel} /></Td><Td>{state(item)}</Td><Td align="right">{money(item.amount_cents, i18n.resolvedLanguage ?? 'zh-CN')}</Td><Td><DateTime value={item.received_at} /></Td></tr>)}</tbody></Table>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0 md:hidden">{items.map((item) => <li key={item.id}><Card><div className="flex items-start justify-between gap-3"><div className="min-w-0">{idButton(item)}</div><span className="shrink-0 font-serif text-heading">{money(item.amount_cents, i18n.resolvedLanguage ?? 'zh-CN')}</span></div><p className="text-label text-text-2"><OrderChannel channel={item.channel} /> · {state(item)}</p>{trade(item)}<p className="mt-3 border-t-[0.5px] border-border pt-3 text-caption text-text-3">{t('polish.received')}<DateTime value={item.received_at} /></p></Card></li>)}</ul></> : <EmptyState title={t('polish.noReceiptsMatchTheseFilters')} />}
       {receipts.hasNextPage && !receipts.isPlaceholderData && <div className="flex justify-center"><Button loading={receipts.isFetchingNextPage} onClick={() => { void receipts.fetchNextPage() }}>{receipts.isFetchingNextPage ? t('polish.loading2') : t('polish.loadMore')}</Button></div>}
     </>}
     {selected && <ReceiptDetail key={selected} name={name} id={selected} onClose={() => setSelected(null)} />}
@@ -83,7 +85,7 @@ function ReceiptDetail({ name, id, onClose }: { name: string; id: string; onClos
     {detail.isPending && <Skeleton className="h-64" />}{detail.isError && <ModuleError error={detail.error} retry={() => { void detail.refetch() }} />}
     {item && <DetailList columns={2} items={[
       { label: t('polish.receiptId'), value: item.id, mono: true }, { label: t('polish.eventId'), value: item.event_id, mono: true }, { label: t('polish.deviceId'), value: item.device_id, mono: true }, { label: t('polish.paymentChannel'), value: <OrderChannel channel={item.channel} /> }, { label: t('polish.paymentAmount'), value: money(item.amount_cents, i18n.resolvedLanguage ?? 'zh-CN') },
-      { label: t('polish.occurredAt'), value: <OrderTime value={item.occurred_at} /> }, { label: t('polish.receivedAt'), value: <OrderTime value={item.received_at} /> }, { label: t('polish.providerTransactionId'), value: item.provider_trade_no ?? '—' }, { label: t('polish.payerHint'), value: item.payer_hint ?? '—' },
+      { label: t('polish.occurredAt'), value: <DateTime value={item.occurred_at} /> }, { label: t('polish.receivedAt'), value: <DateTime value={item.received_at} /> }, { label: t('polish.providerTransactionId'), value: item.provider_trade_no ?? '—' }, { label: t('polish.payerHint'), value: item.payer_hint ?? '—' },
       { label: t('polish.matchStatus'), value: item.match_state === 'matched' ? t('polish.matched') : t('polish.unmatched') }, { label: t('polish.unmatchedReason'), value: item.unmatched_reason ? t(unmatchedReasons[item.unmatched_reason] ?? 'polish.unknownReason') : '—' },
       { label: t('polish.matchedOrder'), value: item.trade_no ? <ReceiptOrderLink tradeNo={item.trade_no} /> : null },
       { label: t('polish.rawText'), value: <pre className="m-0 whitespace-pre-wrap rounded-control bg-muted p-3 font-mono text-caption [overflow-wrap:anywhere]">{item.raw_text ?? '—'}</pre>, wide: true },

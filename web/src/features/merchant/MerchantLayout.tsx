@@ -1,3 +1,5 @@
+import { restrictedMerchantPath } from '@/lib/redirect'
+import { AccountProvider, usePortalAccount } from '@/features/auth/AccountProvider'
 import { clearPortalSession } from '@/app/portal-session'
 import { usePreloadPortalCode } from '@/app/portal-preload'
 import { Outlet, useRouter, useNavigate } from '@tanstack/react-router'
@@ -13,8 +15,7 @@ import { Button } from '@/components/ui/button'
 import { PortalBrand, PortalNavigation, PortalShell, PortalUser } from '@/components/ui/portal-shell'
 import { Notice } from '@/components/ui/notice'
 import { authErrorKey } from '@/features/auth/errors'
-import { merchantNavigation, restrictedMerchantPath } from '@/features/merchant/navigation'
-import { AccountProvider, useMerchantAccount } from './AccountProvider'
+import { merchantNavigation } from '@/features/merchant/navigation'
 import { useNotificationSummary } from './notification-data'
 import { PopupAnnouncements, UnreadBadge } from './PopupAnnouncements'
 
@@ -24,7 +25,7 @@ export function MerchantLayout({ session }: { session: components['schemas']['Se
   return <AccountProvider session={session}><MerchantContent /></AccountProvider>
 }
 function MerchantContent() {
-  const account = useMerchantAccount()!
+  const account = usePortalAccount()!
   const session = { user: account.user }
   const restrictedPath = restrictedMerchantPath(session.user)
   const { t } = useTranslation()

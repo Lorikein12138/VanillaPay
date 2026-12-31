@@ -1,11 +1,6 @@
+import type { AuditFilters, MerchantAuditFilters } from '@/app/portal-filters'
 import { readRFC3339 } from '@/lib/date-time'
-import type { operations } from '@/api/schema'
-import type { ConsoleAuditQuery } from '@/api/client'
 
-type MerchantAuditFilters = Pick<
-  NonNullable<operations['get_api_v1_merchant_audit_logs']['parameters']['query']>, 'start' | 'end' | 'action' | 'result'
->
-export type AuditFilters = MerchantAuditFilters & Pick<ConsoleAuditQuery, 'merchant_id' | 'actor_role'>
 export const auditRoles = ['merchant', 'admin', 'system', 'device'] as const satisfies NonNullable<AuditFilters['actor_role']>[]
 
 export function auditSearch(search: Record<string, unknown>): MerchantAuditFilters {

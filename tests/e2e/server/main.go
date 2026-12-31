@@ -31,6 +31,7 @@ import (
 	"vanillapay/internal/httpx"
 	"vanillapay/internal/platform"
 	"vanillapay/internal/settings"
+	"vanillapay/internal/turnstile"
 )
 
 type localSiteverify struct{ target *url.URL }
@@ -104,7 +105,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	inbox := &browserInbox{codes: make(map[string]string)}
-	verifier := auth.Siteverify{Client: &http.Client{Transport: localSiteverify{target: target}, Timeout: 5 * time.Second}}
+	verifier := turnstile.Siteverify{Client: &http.Client{Transport: localSiteverify{target: target}, Timeout: 5 * time.Second}}
 	application, err := app.NewWithDependencies(ctx, cfg, app.Dependencies{Mailer: inbox, Turnstile: verifier, DatabaseFactory: func(context.Context, config.Config) (app.Database, error) { return pool, nil }})
 	if err != nil {
 		return err

@@ -1,3 +1,4 @@
+import { centsToYuan, yuanToCents } from '@/lib/money'
 import { describe, expect, it } from 'vitest'
 import {
   byteLength,
@@ -9,7 +10,6 @@ import {
   writableGroup,
   type Settings,
 } from '@/features/console/settings-data'
-import { centsToYuan, yuanToCents } from '@/features/merchant/collection-data'
 
 const settings: Settings = {
   version: 9,

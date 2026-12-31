@@ -33,12 +33,12 @@ func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := merchantID(chi.URLParam(r, "id"))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.ReviewRegistration(r.Context(), actor, id, true, "")
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 func (h *Handler) Reject(w http.ResponseWriter, r *http.Request) {
@@ -48,12 +48,12 @@ func (h *Handler) Reject(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := merchantID(chi.URLParam(r, "id"))
 	if err != nil {
-		merchantWrite(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
+		platform.WriteResult(w, r, nil, &platform.Error{Code: "NOT_FOUND", HTTPStatus: 404}, 200)
 		return
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	dto, err := h.Service.ReviewRegistration(r.Context(), actor, id, false, req.Reason)
-	merchantWrite(w, r, dto, err, 200)
+	platform.WriteResult(w, r, dto, err, 200)
 }
 
 // ReviewRegistration approves a pending or rejected merchant, or rejects a pending one.

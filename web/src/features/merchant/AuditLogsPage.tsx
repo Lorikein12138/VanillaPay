@@ -1,3 +1,4 @@
+import { DateTime } from '@/components/DateTime'
 import { auditQuery } from '@/app/portal-queries'
 import { useResetPortalCursors } from '@/app/portal-cursors'
 import { DateTimePicker } from '@/components/ui/date-time-picker'
@@ -17,10 +18,10 @@ import { BackLink, Card, EmptyState, Mono, Page, PageHeader, Skeleton } from '@/
 import { Notice } from '@/components/ui/notice'
 import { RecordLink } from '@/components/ui/records'
 import { Table, Td, Th } from '@/components/ui/table'
-import { auditActions, auditMerchantId, auditRoles, type AuditFilters } from './audit-data'
-import { ModuleError } from './CollectionParts'
+import { auditActions, auditMerchantId, auditRoles } from './audit-data'
+import { type AuditFilters } from '@/app/portal-filters'
+import { ModuleError } from './ModuleError'
 import type { Schema } from './collection-data'
-import { OrderTime } from './OrderParts'
 
 type FilterProps = { filters: AuditFilters; onFilters: (value: AuditFilters) => void; isConsole?: boolean }
 
@@ -93,7 +94,7 @@ export function AuditLogsPage({
                 {items.map((item) => (
                   <tr key={item.id}>
                     <Td>
-                      <OrderTime value={item.created_at} />
+                      <DateTime value={item.created_at} />
                     </Td>
                     <Td>{actionName(item.action)}</Td>
                     {isConsole && (
@@ -126,7 +127,7 @@ export function AuditLogsPage({
                       {result(item.result)}
                     </div>
                     <p className="mb-4 mt-2 text-caption text-text-3">
-                      <OrderTime value={item.created_at} />
+                      <DateTime value={item.created_at} />
                     </p>
                     <DetailList
                       columns={2}
@@ -216,7 +217,7 @@ export function AuditDetails({
               </>
             ),
           },
-          { label: t('audit.time'), value: <OrderTime value={item.created_at} /> },
+          { label: t('audit.time'), value: <DateTime value={item.created_at} /> },
           { label: t('audit.ip'), value: item.ip ?? '—', mono: true },
           { label: t('audit.request'), value: <CopyText value={item.request_id} label={t('audit.copyRequest')} />, wide: true },
         ]}

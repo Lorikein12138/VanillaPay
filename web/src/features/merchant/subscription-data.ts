@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { APIError } from '@/api/client'
 import type { components } from '@/api/schema'
-import { moduleError } from './collection-data'
+import { moduleError } from './module-error'
 
 export type Plan = components['schemas']['SubscriptionPlanDTO']
 export type Subscription = components['schemas']['SubscriptionSubscriptionDTO']
@@ -9,9 +9,7 @@ export function purchaseKind(current: Subscription, plan: Plan) {
   if (!current.active || !current.plan) return 'new'
   return current.plan.id === plan.id ? 'renew' : 'switch'
 }
-export function localized(value: { zh_CN: string; en: string }, language: string) {
-  return language.startsWith('zh') ? value.zh_CN : value.en
-}
+
 export function subscriptionError(error: unknown) {
   if (error instanceof APIError) {
     const code = error.problem?.code

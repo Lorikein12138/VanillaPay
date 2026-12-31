@@ -1,3 +1,6 @@
+import { yuanToCents } from '@/lib/money'
+import { formatDateTime } from '@/components/DateTime'
+import { useLocalAction } from '@/lib/useLocalAction'
 import { integrationQuery } from '@/app/portal-queries'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -16,9 +19,8 @@ import { Field, FieldGrid, FormActions } from '@/components/ui/field'
 import { Checkbox, Input, InputGroup, Textarea } from '@/components/ui/input'
 import { Card, Mono, Page, PageHeader, SectionHeader, Skeleton, SubsectionTitle } from '@/components/ui/layout'
 import { Notice } from '@/components/ui/notice'
-import { invalidateCollection, validWhitelist, yuanToCents, type Schema } from './collection-data'
-import { formatOrderTime } from './OrderParts'
-import { ModuleError, useLocalAction } from './CollectionParts'
+import { invalidateCollection, validWhitelist, type Schema } from './collection-data'
+import { ModuleError } from './ModuleError'
 
 export function IntegrationPage({ user }: { user: Schema['AuthUserDTO'] }) {
   const { t } = useTranslation()
@@ -276,7 +278,7 @@ function TestPaymentCard({ name }: { name: string }) {
       {created && <Notice tone="success" action={<span className="flex flex-wrap gap-2">
         <a href={created.cashier_url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'primary', size: 'sm' })}>{t('tools.testPayment.openCashier')}</a>
         <Link to="/orders/$tradeNo" params={{ tradeNo: created.trade_no }} className={buttonVariants({ size: 'sm' })}>{t('tools.testPayment.viewOrder')}</Link>
-      </span>}>{t('tools.testPayment.created', { time: formatOrderTime(created.expires_at, i18n.resolvedLanguage) })}</Notice>}
+      </span>}>{t('tools.testPayment.created', { time: formatDateTime(created.expires_at, i18n.resolvedLanguage) })}</Notice>}
       {action.error != null && (code ? <Notice tone="error">{t(`tools.testPayment.errors.${code}`)}</Notice> : <ModuleError error={action.error} />)}
       <FormActions><Button type="submit" variant="primary" loading={action.busy}>{t('tools.testPayment.create')}</Button></FormActions>
     </form>
