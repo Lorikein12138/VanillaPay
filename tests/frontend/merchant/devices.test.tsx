@@ -1,3 +1,4 @@
+import { centsToYuan, yuanToCents } from '@/lib/money'
 import { chooseSelect } from '../portal-controls'
 import { emptyNotifications } from './notification-fixture'
 import { boundDevice, unboundDevice as device } from './fixtures'
@@ -15,7 +16,7 @@ import { deviceQuery } from '@/app/portal-queries'
 import { createAppRouter } from '@/app/router'
 import { BindingDialog } from '@/features/merchant/DevicesPage'
 import { IntegrationPage, SecurityDialog } from '@/features/merchant/IntegrationPage'
-import { centsToYuan, collectionInput, invalidateCollection, receiptSearch, uploadError, validWhitelist, yuanToCents, type Schema } from '@/features/merchant/collection-data'
+import { collectionInput, invalidateCollection, receiptSearch, uploadError, validWhitelist, type Schema } from '@/features/merchant/collection-data'
 import { createI18n } from '@/lib/i18n'
 
 vi.mock('qrcode', () => ({ default: { toDataURL: () => Promise.resolve('data:image/png;base64,AA==') } }))

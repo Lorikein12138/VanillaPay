@@ -1,3 +1,6 @@
+import { FactorDialog, PreferencesCard } from '@/features/auth/AccountSettings'
+import { usePortalAccount } from '@/features/auth/AccountProvider'
+import { useLocalAction } from '@/lib/useLocalAction'
 import { clearPortalSession } from '@/app/portal-session'
 import { useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -10,12 +13,9 @@ import { DetailList } from '@/components/ui/detail-list'
 import { FormStack } from '@/components/ui/auth-screen'
 import { Card, Page, PageHeader, SectionHeader } from '@/components/ui/layout'
 import { AccountError, AccountField, validPassword } from '@/features/auth/account-shared'
-import { FactorDialog, PreferencesCard } from '@/features/merchant/AccountPage'
-import { useMerchantAccount } from '@/features/merchant/AccountProvider'
-import { useLocalAction } from '@/features/merchant/CollectionParts'
 
 export function ConsoleAccountPage() {
-  const { t } = useTranslation(), account = useMerchantAccount()!
+  const { t } = useTranslation(), account = usePortalAccount()!
   const [dialog, setDialog] = useState<'password' | 'setup' | 'disable' | null>(null)
   return <Page><PageHeader title={t('console.account')} description={t('console.accountDescription')} />
     <Card><SectionHeader title={t('console.admin')} actions={<Button onClick={() => setDialog('password')}>{t('polish.changePassword')}</Button>} /><DetailList columns={2} items={[{ label: t('polish.username'), value: account.user.username }, { label: t('console.role'), value: t('console.admin') }]} /></Card>

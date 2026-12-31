@@ -30,3 +30,8 @@ export function consoleSafePath(value: unknown): string | undefined {
 export function consoleDestination(redirect: unknown, nextPath: unknown): string {
   return consoleSafePath(redirect) ?? consoleSafePath(nextPath) ?? '/console'
 }
+
+export function restrictedMerchantPath(user: { banned: boolean; approval_state?: 'pending' | 'rejected' }) {
+  if (user.banned) return '/banned'
+  if (user.approval_state) return '/registration-review'
+}

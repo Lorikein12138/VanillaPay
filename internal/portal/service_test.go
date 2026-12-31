@@ -2,27 +2,10 @@ package portal
 
 import (
 	"encoding/base64"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/go-chi/chi/v5/middleware"
 )
-
-func TestUnit_PortalSuccessEnvelopeIncludesNullError(t *testing.T) {
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		portalWrite(w, r, map[string]any{"items": []any{}}, nil, http.StatusOK)
-	}))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/test", nil))
-	var body map[string]json.RawMessage
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || string(body["error"]) != "null" || len(body["data"]) == 0 || len(body["request_id"]) == 0 {
-		t.Fatalf("portal success envelope status=%d body=%s; data, error=null, and request_id are required", response.Code, response.Body.String())
-	}
-}
 
 func TestUnit_CursorAuthenticationAndPageBounds(t *testing.T) {
 	service := &Service{}

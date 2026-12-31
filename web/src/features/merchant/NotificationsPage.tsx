@@ -1,3 +1,6 @@
+import { useLocalAction } from '@/lib/useLocalAction'
+import { DateTime } from '@/components/DateTime'
+import { localized } from '@/lib/i18n'
 import { notificationsQuery } from '@/app/portal-queries'
 import { useResetPortalCursors } from '@/app/portal-cursors'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,10 +13,8 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, EmptyState, Page, PageHeader, Skeleton } from '@/components/ui/layout'
 import { List, ListRow } from '@/components/ui/list'
 import { SegmentedControl } from '@/components/ui/segmented-control'
-import { ModuleError, useLocalAction } from './CollectionParts'
-import { OrderTime } from './OrderParts'
+import { ModuleError } from './ModuleError'
 import { invalidateNotifications, notificationTarget } from './notification-data'
-import { localized } from './subscription-data'
 
 export function NotificationsPage({ name }: { name: string }) {
   const { t, i18n } = useTranslation(), client = useQueryClient(), navigate = useNavigate()
@@ -37,7 +38,7 @@ export function NotificationsPage({ name }: { name: string }) {
     {query.isPending && <Skeleton className="h-64" />}
     {query.data && (items.length ? <Card><List label={t('merchant.nav.notifications')}>{items.map((item) => {
       const target = notificationTarget(item.action)
-      return <ListRow key={item.id} label={localized(item.title, language)} title={localized(item.title, language)} unread={!item.read_at} description={localized(item.summary, language)} meta={<>{t(item.read_at ? 'notifications.read' : 'notifications.unread')} · <OrderTime value={item.created_at} /></>} actions={<>
+      return <ListRow key={item.id} label={localized(item.title, language)} title={localized(item.title, language)} unread={!item.read_at} description={localized(item.summary, language)} meta={<>{t(item.read_at ? 'notifications.read' : 'notifications.unread')} · <DateTime value={item.created_at} /></>} actions={<>
         {!item.read_at && <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => { void read({ ids: [item.id] }) }}>{t('notifications.markRead')}</Button>}
         {target && <a href={target} aria-disabled={action.busy || undefined} className={buttonVariants({ variant: 'link', size: 'sm' })} onClick={(event) => { event.preventDefault(); if (!action.busy) void read({ ids: [item.id] }, target) }}>{t('notifications.view')}</a>}
       </>} />

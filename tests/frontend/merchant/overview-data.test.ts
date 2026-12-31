@@ -1,5 +1,7 @@
+import { money } from '@/lib/money'
 import { describe, expect, it } from 'vitest'
-import { amountChange, money, previousRange, statsRange, successRate } from '@/features/merchant/overview-data'
+import { amountChange, successRate } from '@/features/merchant/overview-data'
+import { previousRange, statsRange } from '@/app/stats-range'
 
 describe('overview calendar ranges', () => {
   it.each([

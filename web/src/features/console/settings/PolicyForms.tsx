@@ -1,3 +1,4 @@
+import { centsToYuan, yuanToCents } from '@/lib/money'
 import { Select, SelectOption } from '@/components/ui/select'
 import { useCallback, useState } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -9,7 +10,6 @@ import { Checkbox, Input, Textarea } from '@/components/ui/input'
 import { Field, FieldGrid } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
 import { AccountField } from '@/features/auth/account-shared'
-import { centsToYuan, yuanToCents } from '@/features/merchant/collection-data'
 import { invalidDomainLine, normalizeDomains, settingsEqual, type SettingsDrafts, type Schema as S } from '../settings-data'
 import { SecretField, type SecretProps } from './SecretField'
 

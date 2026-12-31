@@ -1,3 +1,5 @@
+import { DateTime } from '@/components/DateTime'
+import { money } from '@/lib/money'
 import { plansQuery, purchasesQuery } from '@/app/portal-queries'
 import { useResetPortalCursors } from '@/app/portal-cursors'
 import { DateTimeField } from '@/components/ui/date-time-picker'
@@ -13,10 +15,9 @@ import { FieldGrid, FormActions } from '@/components/ui/field'
 import { Card, Page, PageHeader } from '@/components/ui/layout'
 import { FilterChip, RecordLink, RecordResults, Records } from '@/components/ui/records'
 import { AccountError } from '@/features/auth/account-shared'
-import { OrderTime } from '@/features/merchant/OrderParts'
-import { money } from '@/features/merchant/overview-data'
 import { Choice } from './ManageParts'
-import { planName, purchaseStates, type PurchaseFilters } from './manage-data'
+import { planName, purchaseStates } from './manage-data'
+import { type PurchaseFilters } from '@/app/portal-filters'
 
 export function PurchasesPage({ filters, onFilters }: { filters: PurchaseFilters; onFilters: (filters: PurchaseFilters) => void }) {
   const { t, i18n } = useTranslation()
@@ -33,7 +34,7 @@ export function PurchasesPage({ filters, onFilters }: { filters: PurchaseFilters
     <RecordResults busy={query.isPending} error={query.error} retry={() => void query.refetch()} total={query.data?.pages[0]?.total}
       empty={!!query.data && !items.length} more={query.hasNextPage && !query.isPlaceholderData} loadingMore={query.isFetchingNextPage} onMore={() => void query.fetchNextPage()}>
       <Records items={items} id={(item) => item.id} label={t('manage.purchases')} columns={[
-        { label: t('manage.created'), nowrap: true, value: (item) => <OrderTime value={item.created_at} /> },
+        { label: t('manage.created'), nowrap: true, value: (item) => <DateTime value={item.created_at} /> },
         { label: t('manage.merchant'), nowrap: true, value: (item) => <RecordLink to={'/console/merchants/' + item.buyer_id}>#{item.buyer_id}</RecordLink> },
         { label: t('manage.plan'), value: (item) => planName(item.plan_snapshot, i18n.language) },
         { label: t('manage.kind'), nowrap: true, value: (item) => t('manage.kinds.' + item.purchase_kind, { defaultValue: item.purchase_kind }) },
@@ -43,8 +44,8 @@ export function PurchasesPage({ filters, onFilters }: { filters: PurchaseFilters
         </StatusDot> },
         { label: t('manage.paymentOrder'), wide: true, value: (item) => item.trade_no && <span className="font-mono text-caption"><RecordLink to={'/console/orders/' + item.trade_no}>{item.trade_no}</RecordLink></span> },
         { label: t('manage.paidExpiry'), nowrap: true, wide: true, value: (item) => <span className="flex flex-col gap-0.5">
-          <span>{t('manage.paidShort')} <OrderTime value={item.paid_at} /></span>
-          <span className="text-text-3">{t('manage.expiresShort')} <OrderTime value={item.expires_at} /></span>
+          <span>{t('manage.paidShort')} <DateTime value={item.paid_at} /></span>
+          <span className="text-text-3">{t('manage.expiresShort')} <DateTime value={item.expires_at} /></span>
         </span> },
       ]} />
     </RecordResults>

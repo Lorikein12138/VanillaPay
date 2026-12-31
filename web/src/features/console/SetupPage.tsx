@@ -1,3 +1,4 @@
+import { useLocalAction } from '@/lib/useLocalAction'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -8,7 +9,6 @@ import { AuthScreen, FormHint, FormStack } from '@/components/ui/auth-screen'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { AccountError, AccountField, validPassword, validUsername } from '@/features/auth/account-shared'
-import { useLocalAction } from '@/features/merchant/CollectionParts'
 import { consoleDestination } from '@/lib/redirect'
 
 export function SetupPage() {

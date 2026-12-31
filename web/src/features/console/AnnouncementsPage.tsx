@@ -1,3 +1,4 @@
+import { DateTime } from '@/components/DateTime'
 import { announcementsQuery } from '@/app/portal-queries'
 import { useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
@@ -7,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, Mono, Page, PageHeader } from '@/components/ui/layout'
 import { Notice } from '@/components/ui/notice'
 import { InlineActions, RecordBadge, RecordResults, Records, RecordText } from '@/components/ui/records'
-import { OrderTime } from '@/features/merchant/OrderParts'
 import { AnnouncementDialog, type AnnouncementEditor, type AnnouncementOutcome } from './AnnouncementDialog'
 
 type Announcement = components['schemas']['PortalAnnouncementDTO']
@@ -74,7 +74,7 @@ export function AnnouncementsPage() {
               },
               {
                 label: t('consoleAnnouncements.publishedAt'),
-                value: (item) => <OrderTime value={item.published_at} />,
+                value: (item) => <DateTime value={item.published_at} />,
                 nowrap: true,
               },
               { label: t('consoleAnnouncements.revision'), value: (item) => <Mono>{item.revision}</Mono> },

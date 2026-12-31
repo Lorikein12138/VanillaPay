@@ -132,7 +132,7 @@ func (h *Handler) TestPayment(w http.ResponseWriter, r *http.Request) {
 	if req.Channel != nil {
 		channel = *req.Channel
 		if !platform.ValidPaymentChannel(channel) {
-			httpJSON(w, r, nil, platform.InvalidJSONField("channel"), 200)
+			platform.WriteResult(w, r, nil, platform.InvalidJSONField("channel"), 200)
 			return
 		}
 	}
@@ -141,5 +141,5 @@ func (h *Handler) TestPayment(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		dto.CashierURL = h.cashierURL(dto.TradeNo)
 	}
-	httpJSON(w, r, dto, err, 201)
+	platform.WriteResult(w, r, dto, err, 201)
 }

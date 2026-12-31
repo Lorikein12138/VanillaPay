@@ -56,7 +56,7 @@ func (s *Service) SetCallbackSettings(ctx context.Context, actor platform.Actor,
 func (h *Handler) GetCallbackSettings(w http.ResponseWriter, r *http.Request) {
 	actor, _ := platform.ActorFromContext(r.Context())
 	settings, err := h.Service.CallbackSettings(r.Context(), actor)
-	merchantWrite(w, r, settings, err, 200)
+	platform.WriteResult(w, r, settings, err, 200)
 }
 
 func (h *Handler) PutCallbackSettings(w http.ResponseWriter, r *http.Request) {
@@ -66,5 +66,5 @@ func (h *Handler) PutCallbackSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := platform.ActorFromContext(r.Context())
 	saved, err := h.Service.SetCallbackSettings(r.Context(), actor, settings)
-	merchantWrite(w, r, saved, err, 200)
+	platform.WriteResult(w, r, saved, err, 200)
 }

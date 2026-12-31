@@ -7,8 +7,8 @@ import (
 	"net/url"
 
 	"github.com/jackc/pgx/v5"
-	"vanillapay/internal/auth"
 	"vanillapay/internal/platform"
+	"vanillapay/internal/turnstile"
 )
 
 // Verify against a versioned snapshot before taking write locks. The write
@@ -53,5 +53,5 @@ func (s *Service) verifySecurityUpdate(ctx context.Context, version int64, clean
 	if err != nil || publicURL.Hostname() == "" || s.turnstile == nil {
 		return &platform.Error{Code: "TURNSTILE_UNAVAILABLE", HTTPStatus: 503}
 	}
-	return auth.VerifyTurnstile(ctx, s.turnstile, secret, token, "settings_security", publicURL.Hostname())
+	return turnstile.Verify(ctx, s.turnstile, secret, token, "settings_security", publicURL.Hostname())
 }

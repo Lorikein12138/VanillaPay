@@ -24,6 +24,7 @@ import (
 	"vanillapay/internal/portal"
 	"vanillapay/internal/settings"
 	"vanillapay/internal/subscription"
+	"vanillapay/internal/turnstile"
 )
 
 type Database interface {
@@ -48,7 +49,7 @@ type Dependencies struct {
 	RandomSource       io.Reader
 	HTTPClient         platform.SafeHTTPClient
 	Mailer             platform.Mailer
-	Turnstile          auth.TurnstileVerifier
+	Turnstile          turnstile.Verifier
 	DatabaseFactory    DatabaseFactory
 	MigrationReadiness ReadinessCheck
 	WorkerReadiness    ReadinessCheck
@@ -152,7 +153,7 @@ func NewWithDependencies(ctx context.Context, cfg config.Config, deps Dependenci
 		billing.SetFulfillment(subs)
 		devices := device.NewService(pool, cfg.EncryptionKey, cfg.PublicBaseURL, deps.Clock, deps.RandomSource, billing)
 		if deps.Turnstile == nil {
-			deps.Turnstile = auth.Siteverify{}
+			deps.Turnstile = turnstile.Siteverify{}
 		}
 		billing.SetTurnstile(deps.Turnstile)
 		identity := auth.NewService(pool, cfg.EncryptionKey, deps.Clock, deps.RandomSource, mailer, deps.Turnstile, cfg.PublicBaseURL)

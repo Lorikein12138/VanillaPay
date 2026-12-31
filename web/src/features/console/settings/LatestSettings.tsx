@@ -1,6 +1,6 @@
+import { centsToYuan } from '@/lib/money'
 import { useTranslation } from 'react-i18next'
 import { DetailList } from '@/components/ui/detail-list'
-import { centsToYuan } from '@/features/merchant/collection-data'
 import { writableGroup, type Settings, type SettingsGroup } from '../settings-data'
 
 export function LatestSettings({ group, settings }: { group: SettingsGroup; settings: Settings }) {

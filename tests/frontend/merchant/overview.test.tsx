@@ -7,7 +7,7 @@ import { AppProviders, createQueryClient } from '@/app/providers'
 import { createI18n } from '@/lib/i18n'
 import { Overview } from '@/features/merchant/Overview'
 import { DeviceCard, RecentOrders, TrendChart } from '@/features/merchant/OverviewCards'
-import { statsRange } from '@/features/merchant/overview-data'
+import { statsRange } from '@/app/stats-range'
 import { boundDevice, emptyStats, order, unboundDevice } from './fixtures'
 
 const success = <T,>(data: T) => HttpResponse.json({ data, error: null, request_id: crypto.randomUUID() })

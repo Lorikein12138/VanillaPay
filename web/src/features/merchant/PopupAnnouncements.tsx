@@ -1,3 +1,6 @@
+import { useLocalAction } from '@/lib/useLocalAction'
+import { DateTime } from '@/components/DateTime'
+import { localized } from '@/lib/i18n'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,10 +9,7 @@ import type { components } from '@/api/schema'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Notice } from '@/components/ui/notice'
-import { useLocalAction } from './CollectionParts'
-import { OrderTime } from './OrderParts'
 import { invalidateNotifications } from './notification-data'
-import { localized } from './subscription-data'
 
 export function UnreadBadge({ count }: { count: number }) {
   const { t } = useTranslation()
@@ -47,7 +47,7 @@ function AnnouncementDialog({ name, item, onSkip }: { name: string; item: compon
     <div className="whitespace-pre-wrap break-words text-label leading-relaxed text-text-2">
       {localized(item.body, language) || item.body.zh_CN}
     </div>
-    <p className="mt-5 text-caption text-text-3"><OrderTime value={item.published_at} /></p>
+    <p className="mt-5 text-caption text-text-3"><DateTime value={item.published_at} /></p>
     {action.error != null && <Notice tone="error">{t('notifications.readFailed')}</Notice>}
   </Dialog>
 }

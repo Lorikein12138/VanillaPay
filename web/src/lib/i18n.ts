@@ -89,3 +89,7 @@ export async function changeLanguage(instance: I18n, language: Language): Promis
   storeLanguage(language)
   await instance.changeLanguage(language)
 }
+
+export function localized(value: { zh_CN: string; en: string }, language: string) {
+  return language.startsWith('zh') ? value.zh_CN : value.en
+}

@@ -72,7 +72,7 @@ func NewRouterWithAssets(a *app.App, assets fs.FS) http.Handler {
 			(&subscription.Handler{Service: s.Subscription}).RegisterRoutes(api)
 		}
 		if s.Payment != nil {
-			pay := &payment.Handler{Service: s.Payment, PublicBaseURL: a.PublicBaseURL(), TrustedProxyCIDRs: a.TrustedProxyCIDRs()}
+			pay := &payment.Handler{Service: s.Payment, Orders: s.Portal, PublicBaseURL: a.PublicBaseURL(), TrustedProxyCIDRs: a.TrustedProxyCIDRs()}
 			pay.RegisterAPIRoutes(api)
 			pay.RegisterProtocolRoutes(router)
 		}

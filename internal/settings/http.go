@@ -2,8 +2,6 @@ package settings
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 
@@ -192,33 +190,9 @@ func settingsDecode(w http.ResponseWriter, r *http.Request, dst any, limit int64
 	return true
 }
 func settingsResult(w http.ResponseWriter, r *http.Request, data any, err error, status int) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	requestID := r.Header.Get("X-Request-ID")
 	if requestID == "" {
 		requestID = middleware.GetReqID(r.Context())
 	}
-	if err != nil {
-		status = http.StatusInternalServerError
-		var api *platform.Error
-		if errors.As(err, &api) {
-			if api.HTTPStatus != 0 {
-				status = api.HTTPStatus
-			}
-			code := api.Code
-			fields := api.Fields
-			if fields == nil {
-				fields = map[string]string{}
-			}
-			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code, "fields": fields, "details": map[string]any{}}, "request_id": requestID})
-			return
-		}
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "INTERNAL_ERROR", "message": "INTERNAL_ERROR", "fields": map[string]string{}, "details": map[string]any{}}, "request_id": requestID})
-		return
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "error": nil, "request_id": requestID})
+	platform.WriteResultWithDetails(w, requestID, data, err, status, nil)
 }

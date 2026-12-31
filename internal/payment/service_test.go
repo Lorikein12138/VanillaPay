@@ -8,18 +8,26 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"vanillapay/internal/portal"
 )
 
-func TestUnit_PaymentSuccessEnvelopeIncludesNullError(t *testing.T) {
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpJSON(w, r, map[string]any{"ready": true}, nil, http.StatusOK)
-	}))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/test", nil))
-	var body map[string]json.RawMessage
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || string(body["error"]) != "null" || len(body["data"]) == 0 || len(body["request_id"]) == 0 {
-		t.Fatalf("payment success envelope status=%d body=%s; data, error=null, and request_id are required", response.Code, response.Body.String())
+func TestUnit_OrderReadsUsePortalAuthorization(t *testing.T) {
+	h := Handler{Orders: &portal.Service{}}
+	for name, handle := range map[string]http.HandlerFunc{
+		"list": h.ListOrders, "detail": h.OrderDetail, "export": h.ExportOrders,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			w := httptest.NewRecorder()
+			handle(w, r)
+			var body struct {
+				Error struct{ Code string }
+			}
+			if w.Code != http.StatusUnauthorized || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Error.Code != "UNAUTHENTICATED" {
+				t.Fatalf("expected unauthenticated JSON response, got %d %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 

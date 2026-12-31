@@ -1,3 +1,5 @@
+import { money } from '@/lib/money'
+import { DateTime } from '@/components/DateTime'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import type { components } from '@/api/schema'
@@ -8,8 +10,8 @@ import { ChannelLabel } from '@/components/ui/payment'
 import { RecordLink } from '@/components/ui/records'
 import { Table, Td, Th } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
-import { money } from './overview-data'
-import { canSupplementOrder, orderChannels, orderStatuses, type OrderFilters } from './orders-data'
+import { canSupplementOrder, orderChannels, orderStatuses } from './orders-data'
+import { type OrderFilters } from '@/app/portal-filters'
 
 const statusTones = { paid: 'ok', pending: 'wait', expired: 'off', refunded: 'info' } as const
 
@@ -30,17 +32,6 @@ export function OrderChannel({ channel }: { channel: string | null }) {
   const known = orderChannels.find((value) => value === channel)
   if (!known) return t('merchant.overview.channels.unassigned')
   return <ChannelLabel channel={known}>{t(`merchant.overview.channels.${known}`)}</ChannelLabel>
-}
-
-export function OrderTime({ value }: { value: string | null }) {
-  const { i18n } = useTranslation()
-  if (!value || Number.isNaN(Date.parse(value))) return <>—</>
-  return <time dateTime={value}>{formatOrderTime(value, i18n.resolvedLanguage)}</time>
-}
-
-export function formatOrderTime(value: string | null, language: string | undefined) {
-  if (!value || Number.isNaN(Date.parse(value))) return '—'
-  return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
 type Order = components['schemas']['PortalOrderDTO']
@@ -97,7 +88,7 @@ export function OrderRows({ orders, filters, role = 'merchant', onSupplement, op
               <Td className="whitespace-nowrap text-text-2"><OrderChannel channel={order.channel} /></Td>
               <Td align="right" className="whitespace-nowrap font-medium">{amount(order)}</Td>
               <Td><OrderStatus status={order.status} /></Td>
-              <Td align="right" className="whitespace-nowrap text-[13px] text-text-2"><OrderTime value={order.created_at} /></Td>
+              <Td align="right" className="whitespace-nowrap text-[13px] text-text-2"><DateTime value={order.created_at} /></Td>
               {showActions && <Td align="right">{supplement(order)}</Td>}
             </tr>
           ))}
@@ -122,7 +113,7 @@ export function OrderRows({ orders, filters, role = 'merchant', onSupplement, op
               <span className="flex flex-wrap gap-x-2">
                 <OrderChannel channel={order.channel} />
                 <span aria-hidden="true">·</span>
-                <OrderTime value={order.created_at} />
+                <DateTime value={order.created_at} />
               </span>
               {supplement(order)}
             </div>

@@ -1,3 +1,4 @@
+import { useLocalAction } from '@/lib/useLocalAction'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -8,16 +9,13 @@ import type { components } from '@/api/schema'
 import { clearPortalSession, isSessionRejected, sessionQuery } from '@/app/portal-session'
 import { AccountError } from '@/features/auth/account-shared'
 import { changeLanguage } from '@/lib/i18n'
-import { consoleSafePath, safePath } from '@/lib/redirect'
+import { consoleSafePath, restrictedMerchantPath, safePath } from '@/lib/redirect'
 import { setTheme } from '@/lib/theme'
-import { useLocalAction } from './CollectionParts'
-
-import { restrictedMerchantPath } from './navigation'
 
 type Schema = components['schemas']
 type AccountContextValue = { user: Schema['AuthUserDTO']; preferences: Schema['Preferences']; busy: boolean; save: (value: Schema['Preferences']) => Promise<void>; refresh: () => Promise<void> }
 const AccountContext = createContext<AccountContextValue | null>(null)
-export function useMerchantAccount() { return useContext(AccountContext) }
+export function usePortalAccount() { return useContext(AccountContext) }
 export function accountPreferences(user: Schema['AuthUserDTO']): Schema['Preferences'] { return { locale: user.locale === 'en' ? 'en' : 'zh-CN', theme: user.theme === 'light' || user.theme === 'dark' ? user.theme : 'system' } }
 
 export function AccountProvider({ session, children, role = 'merchant' }: { role?: 'merchant' | 'console'; session: Schema['SessionIdentity']; children: ReactNode }) {

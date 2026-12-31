@@ -1,3 +1,5 @@
+import { AccountProvider, usePortalAccount } from '@/features/auth/AccountProvider'
+import { useLocalAction } from '@/lib/useLocalAction'
 import { clearPortalSession } from '@/app/portal-session'
 import { usePreloadPortalCode } from '@/app/portal-preload'
 import { Outlet, useNavigate, useRouter } from '@tanstack/react-router'
@@ -12,8 +14,6 @@ import { ThemeSwitch } from '@/components/ThemeSwitch'
 import { Button } from '@/components/ui/button'
 import { PortalBrand, PortalNavigation, PortalShell, PortalUser } from '@/components/ui/portal-shell'
 import { AccountError } from '@/features/auth/account-shared'
-import { AccountProvider, useMerchantAccount } from '@/features/merchant/AccountProvider'
-import { useLocalAction } from '@/features/merchant/CollectionParts'
 import { consoleNavigation } from './navigation'
 
 const idleRoutes = [...consoleNavigation, { path: '/console/account', enabled: true }]
@@ -23,7 +23,7 @@ export function ConsoleLayout({ session }: { session: components['schemas']['Ses
 }
 
 function ConsoleContent() {
-  const { t } = useTranslation(), account = useMerchantAccount()!, navigate = useNavigate(), router = useRouter(), client = useQueryClient(), action = useLocalAction()
+  const { t } = useTranslation(), account = usePortalAccount()!, navigate = useNavigate(), router = useRouter(), client = useQueryClient(), action = useLocalAction()
   const [open, setOpen] = useState(false), menu = useRef<HTMLButtonElement>(null)
   usePreloadPortalCode(idleRoutes)
   useEffect(() => router.subscribe('onBeforeNavigate', () => setOpen(false)), [router])

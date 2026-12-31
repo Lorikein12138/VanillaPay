@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 	"vanillapay/internal/app"
-	"vanillapay/internal/auth"
 	"vanillapay/internal/config"
 	"vanillapay/internal/httpx"
 	"vanillapay/internal/platform"
+	"vanillapay/internal/turnstile"
 )
 
 const fixtureOrigin = "https://pay.example.test"
@@ -86,7 +86,7 @@ func (m *RecordingMailer) SetError(err error) {
 // authentication service.
 type LocalSiteverify struct {
 	network          *PublicNetwork
-	verifier         auth.Siteverify
+	verifier         turnstile.Siteverify
 	mu               sync.Mutex
 	mode             string
 	expectedHostname string
@@ -133,7 +133,7 @@ func NewLocalSiteverify(t *testing.T, network *PublicNetwork) *LocalSiteverify {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": success, "action": action, "hostname": hostname})
 	}))
-	fixture.verifier = auth.Siteverify{Client: network.TLSHTTPClient("challenges.cloudflare.com")}
+	fixture.verifier = turnstile.Siteverify{Client: network.TLSHTTPClient("challenges.cloudflare.com")}
 	return fixture
 }
 

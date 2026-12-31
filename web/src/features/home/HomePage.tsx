@@ -1,3 +1,4 @@
+import { money } from '@/lib/money'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { api, APIError } from '@/api/client'
@@ -10,7 +11,6 @@ import { useSiteBrand } from '@/components/SiteBrand'
 import { TopBar } from '@/components/TopBar'
 import { parsePublicURL, usePublicConfig } from '@/lib/public-config'
 import { cn } from '@/lib/utils'
-import { money } from '@/features/merchant/overview-data'
 
 const featureIcons = {
   matching: Target,
